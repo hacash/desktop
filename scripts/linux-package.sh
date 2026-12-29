@@ -7,6 +7,14 @@ umask 077
 case "${1:-}" in
  build)
   [[ $# == 4 && -x "$2" && "$4" =~ ^[0-9][0-9.a-z+~-]*$ ]] || exit 2
+  # Weak imports have runtime fallbacks and do not raise the minimum libc.
+  libc=$(LC_ALL=C readelf --wide --version-info "$2" |
+    sed -nE '/Flags: WEAK/!s/.*Name: GLIBC_([0-9.]+) .*/\1/p' | sort -Vu | tail -1)
+  [[ -n "$libc" ]] || { echo "Missing glibc version requirements" >&2; exit 1; }
+  if [[ -n ${DESKTOP_GLIBC_MAX:-} ]] && dpkg --compare-versions "$libc" gt "$DESKTOP_GLIBC_MAX"; then
+    echo "Desktop requires glibc $libc, expected at most $DESKTOP_GLIBC_MAX" >&2
+    exit 1
+  fi
   mkdir -- "$3"
   tmp=$(mktemp -d)
   trap 'rm -rf -- "$tmp"' EXIT
@@ -18,7 +26,7 @@ Package: hacash-desktop
 Version: $4
 Architecture: $(dpkg --print-architecture)
 Maintainer: Hacash Desktop
-Depends: libgtk-3-0, libwebkit2gtk-4.1-0, libgl1, libx11-6
+Depends: libc6 (>= $libc), libgtk-3-0, libwebkit2gtk-4.1-0, libgl1, libx11-6
 Description: Hacash node, explorer and offline wallet
 CONTROL
   for mode in online offline; do

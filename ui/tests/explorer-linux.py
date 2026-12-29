@@ -321,7 +321,7 @@ def run_online(app):
     app.record(full=full)
 
     app.select(view, 'external')
-    app.field(view, 'HascanNext V1 服务地址', args.external)
+    app.field(view, 'Hascan V1 服务地址', args.external)
     app.click(view, '连接服务')
     external = app.until_status(view, lambda state: state.get('phase') in ['connected', 'running', 'ready'] and state.get('origin') and state.get('checkpoint_height'),
                                 'external service did not connect', 30)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { version as appVersion } from '../package.json'
 import {
   Activity, ArrowRight, Box, ChevronRight, CircleHelp, Compass, Globe2,
   HardDrive, House, Layers3, Play, Radio, RefreshCw, Search, Server, Settings, ShieldCheck,
@@ -183,7 +184,7 @@ const diagnostic = ref(false)
           <span>{{ m.nav[item.id] }}</span>
         </a>
       </nav>
-      <div class="side-footer"><Layers3 :size="17" /><span>{{ m.shared.development }}</span><small>v0.1.0</small></div>
+      <div class="side-footer"><Layers3 :size="17" /><span>{{ m.shared.development }}</span><small>v{{ appVersion }}</small></div>
     </aside>
 
     <div class="main-area">
@@ -273,7 +274,7 @@ const diagnostic = ref(false)
             <div class="panel-heading"><span class="module-icon violet"><Settings :size="22" /></span><div><h2>{{ m.settings.info }}</h2><p>{{ m.settings.appPreview }}</p></div></div>
             <div class="detail-grid app-metadata">
               <div><HardDrive :size="18" /><span>{{ m.settings.environment }}</span><strong>{{ desktop ? m.settings.native : m.shared.browserPreview }}</strong></div>
-              <div><CircleHelp :size="18" /><span>{{ m.settings.build }}</span><strong>0.1.0</strong></div>
+              <div><CircleHelp :size="18" /><span>{{ m.settings.build }}</span><strong>{{ appVersion }}</strong></div>
 
             </div>
             <button class="button secondary" type="button" :aria-expanded="diagnostic" @click="diagnostic = !diagnostic"><ShieldCheck :size="17" />{{ diagnostic ? m.settings.hideDiagnostics : m.settings.showDiagnostics }}</button>

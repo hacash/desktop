@@ -19,20 +19,20 @@ bip39 = { version = "2.2", default-features = false, features = ["zeroize"] }
 chacha20poly1305 = "0.10"
 desktop = { path = "..", optional = true }
 eframe = { version = "0.34", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
-explorernext = { path = "../../explorernext" }
-explorer-http = { path = "../../explorernext/adapters/http" }
-explorer-tokio = { path = "../../explorernext/adapters/tokio" }
+explorer = { path = "../../explorer" }
+explorer-http = { path = "../../explorer/adapters/http" }
+explorer-tokio = { path = "../../explorer/adapters/tokio" }
 runtime = { path = "../../kit/runtime" }
-runtime-async = { path = "../../adapters/runtime-async" }
+runtime-async = { path = "../../kit/adapters/runtime-async" }
 futures = { version = "0.3", default-features = false, features = ["std"] }
 field = { path = "../../protocol/field" }
 fontdb = "0.23"
 getrandom = "0.4"
-hascannext-projection = { path = "../../hascannext/adapters/projection" }
+hascan-projection = { path = "../../hascan/adapters/projection" }
 hacash-mainnet-rpc = { path = "../rpc" }
-hascannext = { path = "../../hascannext", features = ["http-api"] }
+hascan = { path = "../../hascan", features = ["http-api"] }
 fs2 = "0.4"
-fullnode = { path = "../../fullnodenext", optional = true }
+fullnode = { path = "../../fullnode", optional = true }
 hex = "0.4"
 ureq = "3"
 libsecp256k1 = { version = "0.7", default-features = false }

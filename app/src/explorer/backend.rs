@@ -1,4 +1,4 @@
-use explorernext::Host;
+use explorer::Host;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]

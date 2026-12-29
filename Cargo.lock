@@ -1842,7 +1842,7 @@ dependencies = [
 name = "explorer-http"
 version = "0.1.0"
 dependencies = [
- "explorernext",
+ "explorer",
  "futures",
  "http1",
  "runtime",
@@ -1856,7 +1856,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "explorer-http",
- "explorernext",
+ "explorer",
  "futures",
  "reqwest 0.12.28",
  "runtime-tokio",
@@ -1864,7 +1864,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "explorernext"
+name = "explorer"
 version = "0.1.0"
 dependencies = [
  "async-lock",
@@ -2666,7 +2666,7 @@ dependencies = [
  "eframe",
  "explorer-http",
  "explorer-tokio",
- "explorernext",
+ "explorer",
  "field",
  "fontdb",
  "fs2",
@@ -2674,8 +2674,8 @@ dependencies = [
  "futures",
  "getrandom 0.4.4",
  "hacash-mainnet-rpc",
- "hascannext",
- "hascannext-projection",
+ "hascan",
+ "hascan-projection",
  "hex",
  "libsecp256k1",
  "protocol",
@@ -2774,7 +2774,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "hascannext"
+name = "hascan"
 version = "0.1.0"
 dependencies = [
  "bs58",
@@ -2792,12 +2792,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "hascannext-projection"
+name = "hascan-projection"
 version = "0.1.0"
 dependencies = [
  "base",
  "field",
- "hascannext",
+ "hascan",
  "mainnet",
  "serde_json",
  "sys",
@@ -6868,11 +6868,11 @@ dependencies = [
  "blake2",
  "chain-policy",
  "field",
+ "hacash-sys",
  "hvm-address",
  "ripemd",
  "sha2 0.10.9",
  "sha3",
- "sys",
  "tiny-keccak",
 ]
 

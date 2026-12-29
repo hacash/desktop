@@ -2,7 +2,7 @@
 //! consensus. Hascan checks projection, continuity and checkpoint anchors.
 #[path = "service_ranking.rs"]
 mod ranking;
-use hascannext::{
+use hascan::{
     BlockBatch, BlockHash, BlockSource, Checkpoint, IndexPolicy, Indexer, ScanMode, SourceError,
     Store,
 };
@@ -114,8 +114,8 @@ impl Source {
     }
 }
 impl BlockSource for Source {
-    fn projection(&self) -> Option<hascannext::Projection> {
-        Some(hascannext_projection::PROJECTION)
+    fn projection(&self) -> Option<hascan::Projection> {
+        Some(hascan_projection::PROJECTION)
     }
     fn stable_tip(&self) -> std::result::Result<Checkpoint, SourceError> {
         Ok(self.tip)
@@ -133,7 +133,7 @@ impl BlockSource for Source {
             let raw=self.bytes(&format!(
                 "/block/data?cursor={h}&end_height={end}&limit=128&size=4194304&confirm=true&encoding=raw"
             ))?;
-            *queue = hascannext_projection::project_range(&raw, h, end)?;
+            *queue = hascan_projection::project_range(&raw, h, end)?;
         }
         Ok(queue.pop_front())
     }
@@ -147,7 +147,7 @@ impl MainnetService {
     pub fn start(cfg: ServiceConfig, runtime: runtime::Runtime) -> Result<Self> {
         let mut store = Store::open(&cfg.path).map_err(|e| e.to_string())?;
         let router =
-            hascannext::server::router(&cfg.path, 3, runtime.clone()).map_err(|e| e.to_string())?;
+            hascan::server::router(&cfg.path, 3, runtime.clone()).map_err(|e| e.to_string())?;
         let listener = runtime
             .block_on(runtime.bind((std::net::Ipv4Addr::LOCALHOST, 0).into()))
             .map_err(|e| e.to_string())?;
@@ -159,7 +159,7 @@ impl MainnetService {
         let c = control.clone();
         let worker = thread::spawn(move || {
             let (stop, rx) = futures::channel::oneshot::channel();
-            let server = runtime.spawn(hascannext::server::serve_loopback(
+            let server = runtime.spawn(hascan::server::serve_loopback(
                 listener,
                 router,
                 async {
@@ -302,15 +302,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            hascannext_projection::project_range(&data, 1, 2)
+            hascan_projection::project_range(&data, 1, 2)
                 .unwrap()
                 .len(),
             2
         );
-        assert!(hascannext_projection::project_range(&data, 1, 1).is_err());
-        assert!(hascannext_projection::project_range(&data, 2, 3).is_err());
+        assert!(hascan_projection::project_range(&data, 1, 1).is_err());
+        assert!(hascan_projection::project_range(&data, 2, 3).is_err());
         data.pop();
-        assert!(hascannext_projection::project_range(&data, 1, 2).is_err());
+        assert!(hascan_projection::project_range(&data, 1, 2).is_err());
     }
     #[test]
     #[cfg(feature = "embedded-node")]
@@ -383,8 +383,8 @@ mod tests {
                 service.pause();
                 wait(&service, ScanPhase::Paused);
                 rt.block_on(async {
-                    let api = explorernext::ExplorerApi::new(
-                        explorernext::ApiConfig {
+                    let api = explorer::ExplorerApi::new(
+                        explorer::ApiConfig {
                             fullnode_url: url.clone(),
                             next_genesis: Some(crate::next_read::genesis_hex().into()),
                             hascan_url: service.query_url(),

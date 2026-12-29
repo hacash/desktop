@@ -1,12 +1,12 @@
 //! A ranking is published atomically only after every batch refers to the
 //! same stable block as the index. The previous publication survives errors.
 use super::{Control, Result, ScanPhase, Source};
-use hascannext::{Checkpoint, Store};
+use hascan::{Checkpoint, Store};
 use serde_json::Value;
 use std::sync::atomic::Ordering::SeqCst;
 
 fn add_rows(
-    top: &mut hascannext_projection::BalanceRanking,
+    top: &mut hascan_projection::BalanceRanking,
     anchor: Checkpoint,
     addresses: &[String],
     reply: &Value,
@@ -61,7 +61,7 @@ pub(super) fn publish(store: &mut Store, source: &Source, control: &Control) -> 
         state.phase = ScanPhase::Ranking;
     }
     let stopped = || control.pause.load(SeqCst) || control.stop.load(SeqCst);
-    let mut top = hascannext_projection::BalanceRanking::default();
+    let mut top = hascan_projection::BalanceRanking::default();
     let mut after = None;
     while !stopped() {
         // Stay below typical request line limits even for 38-character addresses.
@@ -106,7 +106,7 @@ mod tests {
         let reply =
             json!({"ret":0,"height":6,"stable":true,"hash":hex::encode(anchor.hash),"list":[row]});
         let read = |reply: &Value| {
-            let mut top = hascannext_projection::BalanceRanking::default();
+            let mut top = hascan_projection::BalanceRanking::default();
             add_rows(&mut top, anchor, &["a".into()], reply).map(|()| top.finish())
         };
         let (entries, _) = read(&reply).unwrap();

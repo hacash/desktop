@@ -3,7 +3,7 @@ use std::{
     time::Duration,
 };
 
-use explorernext::{ExplorerApi, IndexAccess};
+use explorer::{ExplorerApi, IndexAccess};
 use runtime::JoinHandle;
 use serde_json::{json, Value};
 

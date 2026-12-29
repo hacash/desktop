@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use explorernext::{EmbeddedExplorer, ExplorerApi, ExplorerConfig, Host, IndexAccess};
+use explorer::{EmbeddedExplorer, ExplorerApi, ExplorerConfig, Host, IndexAccess};
 mod service;
 use serde::Serialize;
 use service::{HistoryProfile, MainnetService, ScanPhase, ServiceConfig};

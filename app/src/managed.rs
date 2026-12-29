@@ -354,8 +354,8 @@ mod tests {
                 .unwrap();
             rt.block_on(async {
                 use serde_json::json;
-                let api = explorernext::ExplorerApi::new(
-                    explorernext::ApiConfig {
+                let api = explorer::ExplorerApi::new(
+                    explorer::ApiConfig {
                         fullnode_url: view.url.clone(),
                         next_genesis: Some(crate::next_read::genesis_hex().into()),
                         hascan_enabled: false,
