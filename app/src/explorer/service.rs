@@ -144,28 +144,22 @@ pub struct MainnetService {
     worker: Option<thread::JoinHandle<Result<()>>>,
 }
 impl MainnetService {
-    pub fn start(cfg: ServiceConfig) -> Result<Self> {
+    pub fn start(cfg: ServiceConfig, runtime: runtime::Runtime) -> Result<Self> {
         let mut store = Store::open(&cfg.path).map_err(|e| e.to_string())?;
-        let router = hascannext::server::router(&cfg.path, 3).map_err(|e| e.to_string())?;
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-        listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+        let router =
+            hascannext::server::router(&cfg.path, 3, runtime.clone()).map_err(|e| e.to_string())?;
+        let listener = runtime
+            .block_on(runtime.bind((std::net::Ipv4Addr::LOCALHOST, 0).into()))
+            .map_err(|e| e.to_string())?;
         let url = format!(
             "http://{}",
             listener.local_addr().map_err(|e| e.to_string())?
         );
         let control = Arc::new(Control::default());
         let c = control.clone();
-        let rt = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .map_err(|e| e.to_string())?;
         let worker = thread::spawn(move || {
-            let listener = rt
-                .block_on(async { tokio::net::TcpListener::from_std(listener) })
-                .map_err(|e| e.to_string())?;
-            let (stop, rx) = tokio::sync::oneshot::channel();
-            let server = rt.spawn(hascannext::server::serve_loopback(
+            let (stop, rx) = futures::channel::oneshot::channel();
+            let server = runtime.spawn(hascannext::server::serve_loopback(
                 listener,
                 router,
                 async {
@@ -238,7 +232,8 @@ impl MainnetService {
                 thread::park_timeout(Duration::from_secs(4));
             }
             let _ = stop.send(());
-            rt.block_on(server)
+            runtime
+                .block_on(server)
                 .map_err(|e| e.to_string())?
                 .map_err(|e| e.to_string())
         });
@@ -329,7 +324,10 @@ mod tests {
             .unwrap()
             .port();
         let url = format!("http://127.0.0.1:{}", cfg.server.listen_port);
-        let host = fullnode::FullnodeConfig::new(cfg).unwrap().open().unwrap();
+        let host = fullnode::FullnodeConfig::new(cfg)
+            .unwrap()
+            .open(fullnode::tokio_host::app(&Default::default()).unwrap())
+            .unwrap();
         // Public historical mainnet block bodies from replay-data/blk-snap.
         let writer = host.node();
         let node = host.start().unwrap();
@@ -343,100 +341,108 @@ mod tests {
                 .unwrap();
         }
         drop(writer);
-        for profile in [HistoryProfile::Light, HistoryProfile::Full] {
-            let dir = tempfile::tempdir().unwrap();
-            let light = matches!(profile, HistoryProfile::Light);
-            let config = || {
-                let mut cfg = ServiceConfig::new(
-                    url.clone(),
-                    dir.path().join("index.sqlite"),
-                    if light {
-                        HistoryProfile::Light
-                    } else {
-                        HistoryProfile::Full
-                    },
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        use crate::explorer::backend::ExplorerRuntime;
+        for backend in [ExplorerRuntime::Tokio, ExplorerRuntime::Async] {
+            let host = backend.host(|| rt.handle().clone()).unwrap();
+            for profile in [HistoryProfile::Light, HistoryProfile::Full] {
+                let dir = tempfile::tempdir().unwrap();
+                let light = matches!(profile, HistoryProfile::Light);
+                let config = || {
+                    let mut cfg = ServiceConfig::new(
+                        url.clone(),
+                        dir.path().join("index.sqlite"),
+                        if light {
+                            HistoryProfile::Light
+                        } else {
+                            HistoryProfile::Full
+                        },
+                    );
+                    cfg.light_blocks = 2;
+                    cfg
+                };
+                let service = MainnetService::start(config(), host.runtime().clone()).unwrap();
+                wait(&service, ScanPhase::CaughtUp);
+                let target = service.snapshot().target.unwrap();
+                assert!(target.height > 2);
+                assert_eq!(
+                    service.snapshot().first_height,
+                    Some(if light { target.height - 1 } else { 1 })
                 );
-                cfg.light_blocks = 2;
-                cfg
-            };
-            let service = MainnetService::start(config()).unwrap();
-            wait(&service, ScanPhase::CaughtUp);
-            let target = service.snapshot().target.unwrap();
-            assert!(target.height > 2);
-            assert_eq!(
-                service.snapshot().first_height,
-                Some(if light { target.height - 1 } else { 1 })
-            );
-            assert!(service.snapshot().checkpoint.as_ref() == Some(&target));
-            let snapshot = service.snapshot();
-            assert!(
-                snapshot.ranking_error.is_none(),
-                "{:?}",
-                snapshot.ranking_error
-            );
-            assert!(snapshot.ranking.as_ref() == Some(&target));
-            service.pause();
-            wait(&service, ScanPhase::Paused);
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .unwrap();
-            rt.block_on(async {
-                let api = explorernext::ExplorerApi::new(explorernext::ApiConfig {
-                    fullnode_url: url.clone(),
-                    next_genesis: Some(crate::next_read::genesis_hex().into()),
-                    hascan_url: service.query_url(),
-                    ..Default::default()
-                })
-                .unwrap();
-                let status = api.hascan_status().await.unwrap();
-                assert_eq!(status["version"], 1);
-                assert_eq!(status["checkpoint"]["height"], target.height);
-                assert_eq!(status["checkpoint"]["hash"], target.hash);
-                for coin in ["HAC", "BTC", "HACD"] {
-                    let ranks = api
-                        .hascan("ranking/top100", serde_json::json!({"coin":coin}))
-                        .await
-                        .unwrap();
-                    assert_eq!(ranks["ranking_hash"], target.hash, "{ranks}");
-                    assert_eq!(ranks["ranking_height"], target.height);
-                    assert_eq!(ranks["ranking_scope"], "indexed_accounts");
-                    if coin == "HAC" {
-                        let row = &ranks["list"][0];
-                        assert!(row[1].as_f64().unwrap() > 0.);
-                        let balance = api
+                assert!(service.snapshot().checkpoint.as_ref() == Some(&target));
+                let snapshot = service.snapshot();
+                assert!(
+                    snapshot.ranking_error.is_none(),
+                    "{:?}",
+                    snapshot.ranking_error
+                );
+                assert!(snapshot.ranking.as_ref() == Some(&target));
+                service.pause();
+                wait(&service, ScanPhase::Paused);
+                rt.block_on(async {
+                    let api = explorernext::ExplorerApi::new(
+                        explorernext::ApiConfig {
+                            fullnode_url: url.clone(),
+                            next_genesis: Some(crate::next_read::genesis_hex().into()),
+                            hascan_url: service.query_url(),
+                            ..Default::default()
+                        },
+                        host.clone(),
+                    )
+                    .unwrap();
+                    let status = api.hascan_status().await.unwrap();
+                    assert_eq!(status["version"], 1);
+                    assert_eq!(status["checkpoint"]["height"], target.height);
+                    assert_eq!(status["checkpoint"]["hash"], target.hash);
+                    for coin in ["HAC", "BTC", "HACD"] {
+                        let ranks = api
+                            .hascan("ranking/top100", serde_json::json!({"coin":coin}))
+                            .await
+                            .unwrap();
+                        assert_eq!(ranks["ranking_hash"], target.hash, "{ranks}");
+                        assert_eq!(ranks["ranking_height"], target.height);
+                        assert_eq!(ranks["ranking_scope"], "indexed_accounts");
+                        if coin == "HAC" {
+                            let row = &ranks["list"][0];
+                            assert!(row[1].as_f64().unwrap() > 0.);
+                            let balance = api
                             .fullnode(
                                 "balance",
                                 serde_json::json!({"address":row[0],"confirm":true,"unit":"mei"}),
                             )
                             .await
                             .unwrap();
-                        assert_eq!(balance["height"], target.height);
-                        assert_eq!(balance["hash"], target.hash);
-                        assert_eq!(
-                            balance["list"][0]["hacash"]
-                                .as_str()
-                                .unwrap()
-                                .parse::<f64>()
-                                .unwrap(),
-                            row[1].as_f64().unwrap()
-                        );
+                            assert_eq!(balance["height"], target.height);
+                            assert_eq!(balance["hash"], target.hash);
+                            assert_eq!(
+                                balance["list"][0]["hacash"]
+                                    .as_str()
+                                    .unwrap()
+                                    .parse::<f64>()
+                                    .unwrap(),
+                                row[1].as_f64().unwrap()
+                            );
+                        }
                     }
-                }
-                let monitor = crate::explorer::ExternalMonitor::connect(api)
-                    .await
-                    .ok()
-                    .unwrap();
-                assert_eq!(monitor.snapshot().identity.as_str(), "verified");
-            });
-            service.resume();
-            wait(&service, ScanPhase::CaughtUp);
-            service.shutdown().unwrap();
-            let reopened = MainnetService::start(config()).unwrap();
-            wait(&reopened, ScanPhase::CaughtUp);
-            assert!(reopened.snapshot().checkpoint.as_ref() == Some(&target));
-            assert!(reopened.snapshot().ranking.as_ref() == Some(&target));
-            reopened.shutdown().unwrap();
+                    let monitor = crate::explorer::ExternalMonitor::connect(api)
+                        .await
+                        .ok()
+                        .unwrap();
+                    assert_eq!(monitor.snapshot().identity.as_str(), "verified");
+                    monitor.disconnect().await;
+                });
+                service.resume();
+                wait(&service, ScanPhase::CaughtUp);
+                service.shutdown().unwrap();
+                let reopened = MainnetService::start(config(), host.runtime().clone()).unwrap();
+                wait(&reopened, ScanPhase::CaughtUp);
+                assert!(reopened.snapshot().checkpoint.as_ref() == Some(&target));
+                assert!(reopened.snapshot().ranking.as_ref() == Some(&target));
+                reopened.shutdown().unwrap();
+            }
         }
         node.shutdown_handle().request_stop();
         node.wait().unwrap();

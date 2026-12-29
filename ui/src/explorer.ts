@@ -5,6 +5,7 @@ export type IndexMode = 'none' | 'light' | 'full' | 'external'
 
 export interface ExplorerSettings {
   mode: IndexMode
+  runtime: 'tokio' | 'async'
   fullnode_url: string
   contract_node_url: string | null
   external_hascan_url: string | null
@@ -35,6 +36,7 @@ export interface ExplorerStatus {
 
 const defaults: ExplorerSettings = {
   mode: 'none',
+  runtime: 'tokio',
   fullnode_url: 'http://127.0.0.1:8082',
   contract_node_url: null,
   external_hascan_url: null,

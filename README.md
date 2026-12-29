@@ -40,6 +40,11 @@ The desktop starts with the mainnet node stopped. Starting it enables outbound p
 
 Open **Block explorer** to configure the Explorer data sources.
 Desktop loads the Explorer from the sibling `explorernext` crate in an isolated window.
+Select the runtime under **Explorer → Advanced settings**. Existing settings use
+Tokio by default. The independent backend runs Explorer and its local Hascan
+query listener on async-executor and async-net. Desktop saves the selection as
+`"runtime": "tokio"` or `"runtime": "async"` in `explorer/settings.json`.
+Changing the runtime reuses the existing index and checkpoint.
 Its loopback service and any local index worker stay running until you stop them or exit Desktop.
 Caching is off by default. The shipped application runs without Node.js.
 

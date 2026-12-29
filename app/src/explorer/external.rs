@@ -4,8 +4,8 @@ use std::{
 };
 
 use explorernext::{ExplorerApi, IndexAccess};
+use runtime::JoinHandle;
 use serde_json::{json, Value};
-use tokio::task::JoinHandle;
 
 use crate::locale::Message;
 
@@ -64,10 +64,11 @@ impl ExternalMonitor {
         access.set_available(true);
         let updates = Arc::clone(&snapshot);
         let gate = Arc::clone(&access);
-        let task = tokio::spawn(async move {
+        let runtime = api.host().runtime().clone();
+        let task = runtime.clone().spawn(async move {
             let mut mismatched = false;
             loop {
-                tokio::time::sleep(Duration::from_secs(5)).await;
+                runtime.sleep(Duration::from_secs(5)).await;
                 let next = match probe(&api).await {
                     Ok(next) if !mismatched || next.identity == Identity::Verified => {
                         mismatched = false;

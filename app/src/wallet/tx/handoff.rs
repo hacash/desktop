@@ -332,7 +332,8 @@ fn walk_wire<A: for<'p> field::Decode<chain_policy::DecodeContext<'p>>>(
     buf: &[u8],
 ) -> Result<TxLayout> {
     let short = |_| Error::TxFormat;
-    let mut reader = field::Reader::new(buf, sdk::mainnet_address_policy().context());
+    let policy = sdk::mainnet_address_policy();
+    let mut reader = field::Reader::new(buf, policy.context());
     let _ty: field::Uint1 = reader.read().map_err(short)?;
     let _timestamp: field::Timestamp = reader.read().map_err(short)?;
     let _addrlist: field::AddrOrList = reader.read().map_err(short)?;
@@ -1415,7 +1416,7 @@ mod tests {
     /// the SDK; the exact production shape of a T04 export.
     fn hac_v1_unsigned_bytes(seed: u64) -> Vec<u8> {
         let sender = sdk::Keypair::generate(seed);
-        let receiver = sdk::Keypair::generate(seed + 1).address(sdk::mainnet_address_policy());
+        let receiver = sdk::Keypair::generate(seed + 1).address(&sdk::mainnet_address_policy());
         let actions = vec![
             sdk::action_from_json(
                 r#"{"kind":1041,"chains":[56832]}"#,
@@ -1433,7 +1434,7 @@ mod tests {
         ];
         let spec = sdk::TxSpec::new(
             2,
-            sender.address(sdk::mainnet_address_policy()),
+            sender.address(&sdk::mainnet_address_policy()),
             field::Amount::mei(1),
             1_700_000_000,
             0,
@@ -1499,7 +1500,7 @@ mod tests {
     #[test]
     fn signed_shell_roundtrip_preserves_signatures_and_derives_unsigned() {
         let sender = sdk::Keypair::generate(31);
-        let receiver = sdk::Keypair::generate(32).address(sdk::mainnet_address_policy());
+        let receiver = sdk::Keypair::generate(32).address(&sdk::mainnet_address_policy());
         let actions = vec![
             sdk::action_from_json(
                 r#"{"kind":1041,"chains":[56832]}"#,
@@ -1517,7 +1518,7 @@ mod tests {
         ];
         let spec = sdk::TxSpec::new(
             2,
-            sender.address(sdk::mainnet_address_policy()),
+            sender.address(&sdk::mainnet_address_policy()),
             field::Amount::mei(1),
             1_700_000_000,
             0,
@@ -1563,7 +1564,7 @@ mod tests {
         use base::types::TxSign as _;
         sdk::decode_transaction(&again.tx_bytes, sdk::mainnet_address_policy().context())
             .expect("decodes")
-            .verify_signature(sdk::mainnet_address_policy())
+            .verify_signature(&sdk::mainnet_address_policy())
             .expect("signature verifies");
     }
 
@@ -1571,7 +1572,7 @@ mod tests {
     fn sponsored_partial_shell_roundtrip() {
         let s = sdk::Keypair::generate(41);
         let f = sdk::Keypair::generate(42);
-        let r = sdk::Keypair::generate(43).address(sdk::mainnet_address_policy());
+        let r = sdk::Keypair::generate(43).address(&sdk::mainnet_address_policy());
         let actions = vec![
             sdk::action_from_json(
                 r#"{"kind":1041,"chains":[56832]}"#,
@@ -1581,7 +1582,7 @@ mod tests {
             sdk::action_from_json(
                 &format!(
                     r#"{{"kind":14,"from":"0x{}","to":"0x{}","hacash":"1.25"}}"#,
-                    hex::encode(s.address(sdk::mainnet_address_policy()).as_bytes()),
+                    hex::encode(s.address(&sdk::mainnet_address_policy()).as_bytes()),
                     hex::encode(r.as_bytes())
                 ),
                 sdk::mainnet_address_policy().context(),
@@ -1591,7 +1592,7 @@ mod tests {
         // main = F (fee payer); only S signs so far (§6.3 first order).
         let spec = sdk::TxSpec::new(
             2,
-            f.address(sdk::mainnet_address_policy()),
+            f.address(&sdk::mainnet_address_policy()),
             field::Amount::mei(1),
             1_700_000_000,
             0,
@@ -1642,7 +1643,7 @@ mod tests {
             sdk::action_from_json(
                 &format!(
                     r#"{{"kind":1,"to":"0x{}","hacash":"1"}}"#,
-                    hex::encode(sender.address(sdk::mainnet_address_policy()).as_bytes())
+                    hex::encode(sender.address(&sdk::mainnet_address_policy()).as_bytes())
                 ),
                 sdk::mainnet_address_policy().context(),
             )
@@ -1650,7 +1651,7 @@ mod tests {
         ];
         let spec = sdk::TxSpec::new(
             2,
-            sender.address(sdk::mainnet_address_policy()),
+            sender.address(&sdk::mainnet_address_policy()),
             field::Amount::mei(1),
             1_700_000_000,
             0,

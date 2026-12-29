@@ -20,6 +20,11 @@ chacha20poly1305 = "0.10"
 desktop = { path = "..", optional = true }
 eframe = { version = "0.34", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
 explorernext = { path = "../../explorernext" }
+explorer-http = { path = "../../explorernext/adapters/http" }
+explorer-tokio = { path = "../../explorernext/adapters/tokio" }
+runtime = { path = "../../kit/runtime" }
+runtime-async = { path = "../../adapters/runtime-async" }
+futures = { version = "0.3", default-features = false, features = ["std"] }
 field = { path = "../../protocol/field" }
 fontdb = "0.23"
 getrandom = "0.4"

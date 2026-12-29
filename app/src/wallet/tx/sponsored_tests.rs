@@ -146,7 +146,7 @@ fn with_unchecked_sign(bytes: &[u8], signer: u8, digest: &Hash) -> Vec<u8> {
     let mut builder = TxBuilder::<SdkAction, PreludeStub>::from_transaction(tx);
     let sign = field::Sign::create_by(&account(signer), digest);
     builder
-        .push_sign(sign, sdk::mainnet_address_policy())
+        .push_sign(sign, &sdk::mainnet_address_policy())
         .expect("unchecked insert");
     sdk::txbuild::encode_transaction(&builder.build())
 }
@@ -391,7 +391,7 @@ fn sponsored_review_both_sign_orders_complete_with_wire_order_kept() {
 
     // Whole-transaction verification passes only at 2/2.
     let tx = decode_transaction(&bytes, sdk::mainnet_address_policy().context()).expect("decodes");
-    tx.verify_signature(sdk::mainnet_address_policy())
+    tx.verify_signature(&sdk::mainnet_address_policy())
         .expect("complete tx verifies");
 
     // hac-v1 review still rejects the signed sponsored body.
@@ -470,7 +470,7 @@ fn with_appended(bytes: &[u8], seed: u8) -> Vec<u8> {
     builder
         .push_sign_checked(
             field::Sign::create_by(&account(seed), &digest),
-            sdk::mainnet_address_policy(),
+            &sdk::mainnet_address_policy(),
         )
         .expect("checked append");
     sdk::txbuild::encode_transaction(&builder.build())
@@ -1571,7 +1571,7 @@ fn v08_fee_changed_version_is_refused_at_merge_but_opens_alone() {
         .expect("transfer");
     // F signs the new body, then S's old item is appended byte-identically.
     builder
-        .fill_sign_account(&account(F), sdk::mainnet_address_policy())
+        .fill_sign_account(&account(F), &sdk::mainnet_address_policy())
         .expect("f re-signs");
     let old_s = wire_signs(&sign_sponsored(&[S])).remove(0);
     builder
@@ -1580,7 +1580,7 @@ fn v08_fee_changed_version_is_refused_at_merge_but_opens_alone() {
                 publickey: field::Fixed::from(old_s.0),
                 signature: field::Fixed::from(old_s.1),
             },
-            sdk::mainnet_address_policy(),
+            &sdk::mainnet_address_policy(),
         )
         .expect("S's fee-free signature still verifies on the new body");
     let changed_bytes = sdk::txbuild::encode_transaction(&builder.build());
@@ -1678,7 +1678,7 @@ fn v08_missing_signature_cannot_be_pushed_to_signed() {
     let tx =
         decode_transaction(&s_partial, sdk::mainnet_address_policy().context()).expect("decodes");
     assert!(
-        tx.verify_signature(sdk::mainnet_address_policy()).is_err(),
+        tx.verify_signature(&sdk::mainnet_address_policy()).is_err(),
         "1/2 fails whole-verify"
     );
 

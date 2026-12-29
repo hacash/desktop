@@ -265,6 +265,13 @@ onUnmounted(() => {
           <label v-if="draft.mode === 'light'" class="field"><span>{{ m.explorer.retainedBlocks }}</span><input v-model.number="draft.light_blocks" type="number" min="1" max="100000" step="1" required :disabled="!editable" /><small>{{ m.explorer.retainedHint }}</small></label>
           <details class="advanced-options" :open="draft.contract_node_url ? true : undefined">
             <summary>{{ m.explorer.advanced }}</summary>
+            <label class="field">
+              <span>{{ m.explorer.backend }}</span>
+              <select v-model="draft.runtime" :disabled="!editable">
+                <option value="tokio">{{ m.explorer.runtimeTokio }}</option>
+                <option value="async">{{ m.explorer.runtimeAsync }}</option>
+              </select>
+            </label>
             <label class="field"><span>{{ m.explorer.contractUrl }}</span><input v-model="draft.contract_node_url" type="url" :placeholder="m.explorer.contractHint" :disabled="!editable" spellcheck="false" /></label>
             <label class="check-field"><input v-model="draft.cache_enabled" type="checkbox" :disabled="!editable" /><span>{{ m.explorer.cache }}<small>{{ m.explorer.cacheHint }}</small></span></label>
             <p class="mode-explainer">{{ m.explorer.directoryHint }}</p>

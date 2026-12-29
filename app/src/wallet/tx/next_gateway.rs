@@ -262,7 +262,7 @@ mod tests {
         let url = format!("http://127.0.0.1:{}", cfg.server.listen_port);
         let node = fullnode::FullnodeConfig::new(cfg)
             .unwrap()
-            .open()
+            .open(fullnode::tokio_host::app(&Default::default()).unwrap())
             .unwrap()
             .start()
             .unwrap();

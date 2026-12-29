@@ -186,7 +186,7 @@ fn build_sponsored_and_review(
     // Both roles verified at the protocol level (F signs hash() as
     // main; S signs id()) — the shape is legitimate, just not hac-v1.
     signed
-        .verify_signature(sdk::mainnet_address_policy())
+        .verify_signature(&sdk::mainnet_address_policy())
         .expect("sponsored signatures verify");
 
     for (name, raw) in [("unsigned", unsigned_hex), ("signed", signed_hex)] {

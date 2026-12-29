@@ -1,9 +1,9 @@
 //! Only this process's fullnode handle can be stopped. The blocking runtime
 //! and all persistence work live on a dedicated thread, including Drop.
-#[cfg(feature = "embedded-node")]
-use std::thread;
 use serde::Serialize;
 use serde_json::Value;
+#[cfg(feature = "embedded-node")]
+use std::thread;
 use std::{
     fs,
     path::PathBuf,
@@ -138,7 +138,10 @@ impl Managed {
             cfg.server.enable = true;
             cfg.server.listen_port = port;
             let host = fullnode::FullnodeConfig::new(cfg)
-                .and_then(|c| c.open())
+                .and_then(|c| {
+                    let app = fullnode::tokio_host::app(c.runtime_config())?;
+                    c.open(app)
+                })
                 .map_err(|e| e.msg)?;
             let handle = host.shutdown_handle();
             let running = host.start().map_err(|e| e.msg)?;
@@ -208,8 +211,8 @@ impl Managed {
             ..Default::default()
         };
         if phase == "running" {
-            if let Some(status) =
-                query(&v.url, "status").filter(|s| s["chain_id"] == crate::next_read::MAINNET_CHAIN_ID)
+            if let Some(status) = query(&v.url, "status")
+                .filter(|s| s["chain_id"] == crate::next_read::MAINNET_CHAIN_ID)
             {
                 if let Some(h) = status["height"].as_u64() {
                     v.height = Some(h.to_string());
@@ -351,12 +354,15 @@ mod tests {
                 .unwrap();
             rt.block_on(async {
                 use serde_json::json;
-                let api = explorernext::ExplorerApi::new(explorernext::ApiConfig {
-                    fullnode_url: view.url.clone(),
-                    next_genesis: Some(crate::next_read::genesis_hex().into()),
-                    hascan_enabled: false,
-                    ..Default::default()
-                })
+                let api = explorernext::ExplorerApi::new(
+                    explorernext::ApiConfig {
+                        fullnode_url: view.url.clone(),
+                        next_genesis: Some(crate::next_read::genesis_hex().into()),
+                        hascan_enabled: false,
+                        ..Default::default()
+                    },
+                    explorer_tokio::host(rt.handle().clone()).unwrap(),
+                )
                 .unwrap();
                 let block = api
                     .fullnode("block/intro", json!({"height":0}))

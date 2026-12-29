@@ -16,7 +16,7 @@ const ipcFixture = `(() => {
     let saved = null;
     try { saved = JSON.parse(sessionStorage.getItem('explorer-config-test') || 'null'); } catch {}
     let settings = saved || {
-      mode: 'none', fullnode_url: 'http://127.0.0.1:8081', external_hascan_url: null,
+      mode: 'none', runtime: 'tokio', fullnode_url: 'http://127.0.0.1:8081', external_hascan_url: null,
       contract_node_url: null, light_blocks: 2016, cache_enabled: false,
     };
     let status = { mode: settings.mode, phase: 'stopped', running: false };
@@ -136,8 +136,16 @@ try {
   await until(() => bodyContains('保留'), 'No mode picker')
   assert(await radio('light'))
   assert.equal(await evaluate('document.querySelector("input[type=number]").value'), '2016')
+  await evaluate(`document.querySelector('details.advanced-options').open = true`)
+  assert.equal(await evaluate(`document.querySelector('.advanced-options select').value`), 'tokio')
+  await evaluate(`(() => {
+    const select = document.querySelector('.advanced-options select')
+    select.value = 'async'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
   assert(await click('保存配置'))
   await until(() => bodyContains('配置已保存'), 'Settings did not save').catch(async error => {console.error(await evaluate('[document.body.innerText,window.__testInvocations]')); throw error})
+  assert.equal(await evaluate(`JSON.parse(sessionStorage.getItem('explorer-config-test')).runtime`), 'async')
   assert(await click('启动服务'))
   await until(() => bodyContains('25.0%'), 'Scan percentage unavailable')
   assert(await bodyContains('600,000'))

@@ -1113,7 +1113,7 @@ fn sign_once(
     let new_bytes = {
         let mut builder = TxBuilder::<sdk::SdkAction, sdk::PreludeStub>::from_transaction(old_tx);
         builder
-            .push_sign_checked(new_sign, sdk::mainnet_address_policy())
+            .push_sign_checked(new_sign, &sdk::mainnet_address_policy())
             .map_err(|_| Error::TxFormat)?;
         sdk::txbuild::encode_transaction(&builder.build())
     };
@@ -1248,7 +1248,7 @@ pub(crate) fn merge_signed_bytes(
     // Existing items were already validated; only append missing entries.
     for item in &combined[base_signs.len()..] {
         builder
-            .push_sign_checked(item.to_sign(), sdk::mainnet_address_policy())
+            .push_sign_checked(item.to_sign(), &sdk::mainnet_address_policy())
             .map_err(|_| Error::TxFormat)?;
     }
     let merged = sdk::txbuild::encode_transaction(&builder.build());

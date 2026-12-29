@@ -1,3 +1,4 @@
+mod backend;
 mod external;
 mod settings;
 
@@ -6,7 +7,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use explorernext::{EmbeddedExplorer, ExplorerApi, ExplorerConfig, IndexAccess};
+use explorernext::{EmbeddedExplorer, ExplorerApi, ExplorerConfig, Host, IndexAccess};
 mod service;
 use serde::Serialize;
 use service::{HistoryProfile, MainnetService, ScanPhase, ServiceConfig};
@@ -54,6 +55,11 @@ struct Controller {
     error: Option<Message>,
     next_label: u64,
     exiting: bool,
+}
+
+struct PreparedSession {
+    host: Host,
+    external: Option<ExternalMonitor>,
 }
 
 struct Session {
@@ -210,7 +216,7 @@ impl ExplorerState {
             return Ok(None);
         }
         self.set_phase(starting_phase(settings.mode));
-        let prepared = Session::prepare_external(&settings).await?;
+        let prepared = Session::prepare(&settings).await?;
         self.set_phase("stopping");
         let previous = self.stop(app).await?;
         self.set_phase(starting_phase(settings.mode));
@@ -248,9 +254,9 @@ impl ExplorerState {
     async fn swap(
         &self,
         settings: ExplorerSettings,
-        external: Option<ExternalMonitor>,
+        prepared: PreparedSession,
     ) -> Result<(), Message> {
-        let session = Session::start_prepared(&self.root, &settings, external).await?;
+        let session = Session::start_prepared(&self.root, &settings, prepared).await?;
         if let Err(error) = self.persist(settings.clone()).await {
             return match session.shutdown().await {
                 Ok(()) => Err(error),
@@ -516,10 +522,17 @@ fn explorer_config(
     config
 }
 
-async fn verify_next(settings: &ExplorerSettings) -> Result<u64, Message> {
+fn explorer_host(settings: &ExplorerSettings) -> Result<Host, Message> {
+    settings
+        .runtime
+        .host(|| async_runtime::handle().inner().clone())
+        .map_err(display)
+}
+
+async fn verify_next(settings: &ExplorerSettings, host: Host) -> Result<u64, Message> {
     let mut config = explorer_config(settings, None, None);
     config.upstream.cache.enabled = false;
-    let api = ExplorerApi::new(config.upstream).map_err(display)?;
+    let api = ExplorerApi::new(config.upstream, host).map_err(display)?;
     let tip = api
         .fullnode("latest", serde_json::json!({}))
         .await
@@ -566,29 +579,40 @@ impl WalletDetail {
 }
 
 impl Session {
-    async fn prepare_external(
-        settings: &ExplorerSettings,
-    ) -> Result<Option<ExternalMonitor>, Message> {
-        if settings.mode != ExplorerMode::External {
-            return Ok(None);
-        }
-        let mut config = explorer_config(settings, settings.external_hascan_url.as_deref(), None);
-        config.upstream.cache.enabled = false;
-        let api = ExplorerApi::new(config.upstream).map_err(display)?;
-        ExternalMonitor::connect(api).await.map(Some)
+    async fn prepare(settings: &ExplorerSettings) -> Result<PreparedSession, Message> {
+        let host = explorer_host(settings)?;
+        let external = if settings.mode == ExplorerMode::External {
+            let mut config =
+                explorer_config(settings, settings.external_hascan_url.as_deref(), None);
+            config.upstream.cache.enabled = false;
+            let api = ExplorerApi::new(config.upstream, host.clone()).map_err(display)?;
+            Some(ExternalMonitor::connect(api).await?)
+        } else {
+            None
+        };
+        Ok(PreparedSession { host, external })
     }
 
     async fn start(root: &std::path::Path, settings: &ExplorerSettings) -> Result<Self, Message> {
-        let external = Self::prepare_external(settings).await?;
-        Self::start_prepared(root, settings, external).await
+        let prepared = Self::prepare(settings).await?;
+        Self::start_prepared(root, settings, prepared).await
     }
 
     async fn start_prepared(
         root: &std::path::Path,
         settings: &ExplorerSettings,
-        external: Option<ExternalMonitor>,
+        prepared: PreparedSession,
     ) -> Result<Self, Message> {
-        let height_at_start = verify_next(settings).await?;
+        let PreparedSession { host, external } = prepared;
+        let height_at_start = match verify_next(settings, host.clone()).await {
+            Ok(height) => height,
+            Err(error) => {
+                if let Some(monitor) = external {
+                    monitor.disconnect().await;
+                }
+                return Err(error);
+            }
+        };
         let index = match settings.mode {
             ExplorerMode::None => IndexRuntime::None,
             ExplorerMode::External => IndexRuntime::External {
@@ -612,10 +636,11 @@ impl Session {
                 let mut config =
                     ServiceConfig::new(settings.fullnode_url.clone(), path.clone(), profile);
                 config.light_blocks = settings.light_blocks;
+                let runtime = host.runtime().clone();
                 let (service, lease) =
                     async_runtime::spawn_blocking(move || -> Result<_, Message> {
                         let lease = IndexLease::acquire(&dir)?;
-                        let service = MainnetService::start(config).map_err(display)?;
+                        let service = MainnetService::start(config, runtime).map_err(display)?;
                         Ok((service, lease))
                     })
                     .await
@@ -635,7 +660,7 @@ impl Session {
             }
         };
         let config = explorer_config(settings, index_url.as_deref(), access);
-        match EmbeddedExplorer::start_with(config).await {
+        match EmbeddedExplorer::start_with(config, host).await {
             Ok(server) => Ok(Self {
                 height_at_start,
                 server,
@@ -662,16 +687,19 @@ impl Session {
 
 impl IndexRuntime {
     async fn shutdown(self) -> Result<(), Message> {
-        if let Self::Local { service, lease, .. } = self {
-            async_runtime::spawn_blocking(move || {
+        match self {
+            Self::None => Ok(()),
+            Self::External { monitor, .. } => {
+                monitor.disconnect().await;
+                Ok(())
+            }
+            Self::Local { service, lease, .. } => async_runtime::spawn_blocking(move || {
                 let result = service.shutdown().map_err(display);
                 drop(lease);
                 result
             })
             .await
-            .map_err(display)?
-        } else {
-            Ok(())
+            .map_err(display)?,
         }
     }
 }
@@ -854,7 +882,10 @@ pub(crate) async fn launch_embedded_explorer(
             .clone();
         let route = detail.destination(&settings).map_err(|e| state.text(e))?;
         // Recheck even if the embedded server was started earlier.
-        verify_next(&settings).await.map_err(|e| state.text(e))?;
+        let host = explorer_host(&settings).map_err(|e| state.text(e))?;
+        verify_next(&settings, host)
+            .await
+            .map_err(|e| state.text(e))?;
         Some(route)
     } else {
         None

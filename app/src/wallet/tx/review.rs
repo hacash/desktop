@@ -295,7 +295,8 @@ fn verify_signature_items(
             return Err(PolicyError::DuplicateSignature);
         }
         seen_keys.push(public_key);
-        let signer = sign_address(sign, sdk::mainnet_address_policy());
+        let signer = sign_address(sign, &sdk::mainnet_address_policy())
+            .map_err(|error| PolicyError::SignatureInvalid(format!("invalid signer address: {error}")))?;
         if !required.contains(&signer) {
             return Err(PolicyError::UnknownSigner(signer.to_readable()));
         }
@@ -366,7 +367,7 @@ fn reverify_bytes_exact(
     }
     for sign in tx.signs() {
         builder
-            .push_sign_checked(sign.clone(), sdk::mainnet_address_policy())
+            .push_sign_checked(sign.clone(), &sdk::mainnet_address_policy())
             .map_err(|e| {
                 PolicyError::SignatureInvalid(format!("builder poisoned on re-insert: {e}"))
             })?;
@@ -385,7 +386,7 @@ fn reverify_bytes_exact(
 fn completeness(tx: &SdkTransaction, verified: &[Address], required: &[Address]) -> bool {
     verified.len() == required.len()
         && required.iter().all(|addr| verified.contains(addr))
-        && tx.verify_signature(sdk::mainnet_address_policy()).is_ok()
+        && tx.verify_signature(&sdk::mainnet_address_policy()).is_ok()
 }
 
 /// Review raw transaction bytes under the hac-v1 whitelist and the frozen
@@ -465,7 +466,7 @@ pub(crate) fn review_hac_v1(
 
     // --- 6: signature items ---------------------------------------------------
     let required = tx
-        .req_sign(sdk::mainnet_address_policy())
+        .req_sign(&sdk::mainnet_address_policy())
         .map_err(|e| PolicyError::Internal(format!("req_sign unresolved: {e}")))?;
     check_size(profile, bytes, &tx, &required)?;
     let signatures = verify_signature_items(&tx, &required)?;
@@ -583,7 +584,7 @@ pub(crate) fn review_hac_sponsored_v1(
 
     // --- 6: signature items ---------------------------------------------------
     let required = tx
-        .req_sign(sdk::mainnet_address_policy())
+        .req_sign(&sdk::mainnet_address_policy())
         .map_err(|e| PolicyError::Internal(format!("req_sign unresolved: {e}")))?;
     check_size(profile, bytes, &tx, &required)?;
     let signatures = verify_signature_items(&tx, &required)?;
@@ -749,7 +750,7 @@ mod review_tests {
         }
         if let Some(signer) = signer {
             builder
-                .fill_sign_account(signer, sdk::mainnet_address_policy())
+                .fill_sign_account(signer, &sdk::mainnet_address_policy())
                 .expect("craft sign");
         }
         sdk::txbuild::encode_transaction(&builder.build())
@@ -878,7 +879,7 @@ mod review_tests {
             builder.push_action(action).expect("action");
         }
         builder
-            .fill_sign_account(&s, sdk::mainnet_address_policy())
+            .fill_sign_account(&s, &sdk::mainnet_address_policy())
             .expect("sign");
         let type1 = sdk::txbuild::encode_transaction(&builder.build());
         assert!(matches!(
@@ -899,7 +900,7 @@ mod review_tests {
             builder3.push_action(action).expect("action");
         }
         builder3
-            .fill_sign_account(&s, sdk::mainnet_address_policy())
+            .fill_sign_account(&s, &sdk::mainnet_address_policy())
             .expect("sign");
         let type3 = sdk::txbuild::encode_transaction(&builder3.build());
         assert!(matches!(
@@ -1435,7 +1436,7 @@ mod review_tests {
             .expect("decodes");
         let mut builder = TxBuilder::<SdkAction, PreludeStub>::from_transaction(tx);
         builder
-            .fill_sign_account(&r, sdk::mainnet_address_policy())
+            .fill_sign_account(&r, &sdk::mainnet_address_policy())
             .expect("r appends");
         let bytes = sdk::txbuild::encode_transaction(&builder.build());
         assert!(matches!(

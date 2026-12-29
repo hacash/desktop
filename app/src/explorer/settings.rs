@@ -39,6 +39,7 @@ pub(crate) enum ExplorerMode {
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct ExplorerSettings {
     pub mode: ExplorerMode,
+    pub runtime: super::backend::ExplorerRuntime,
     pub fullnode_url: String,
     pub contract_node_url: Option<String>,
     pub external_hascan_url: Option<String>,
@@ -50,6 +51,7 @@ impl Default for ExplorerSettings {
     fn default() -> Self {
         Self {
             mode: ExplorerMode::None,
+            runtime: Default::default(),
             fullnode_url: DEFAULT_NODE.to_owned(),
             contract_node_url: None,
             external_hascan_url: None,
@@ -290,6 +292,25 @@ mod tests {
             settings.external_hascan_url.as_deref(),
             Some("https://index.example/legacy-prefix")
         );
+    }
+
+    #[test]
+    fn old_settings_default_to_tokio_and_runtime_preserves_index_identity() {
+        use super::super::backend::ExplorerRuntime;
+        let root = TestRoot::new();
+        fs::write(
+            root.0.join("settings.json"),
+            r#"{"version":1,"settings":{"mode":"light"}}"#,
+        )
+        .unwrap();
+        let mut settings = ExplorerSettings::load(&root.0).unwrap();
+        assert_eq!(settings.runtime, ExplorerRuntime::Tokio);
+        let path = settings.local_dir(&root.0);
+        settings.runtime = ExplorerRuntime::Async;
+        settings.save(&root.0).unwrap();
+        assert_eq!(ExplorerSettings::load(&root.0).unwrap(), settings);
+        assert_eq!(settings.local_dir(&root.0), path);
+        assert!(serde_json::from_str::<ExplorerSettings>(r#"{"runtime":"unknown"}"#).is_err());
     }
 
     #[test]

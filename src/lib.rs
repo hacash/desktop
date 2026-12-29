@@ -14,7 +14,9 @@ pub fn settings(dir: &std::path::Path) -> fullnode::FullnodeSettings {
 pub fn launch(dir: &std::path::Path) -> sys::Rerr {
     let mut config = settings(dir);
     config.p2p.enable = false;
-    let running = fullnode::FullnodeConfig::new(config)?.open()?.start()?;
+    let config = fullnode::FullnodeConfig::new(config)?;
+    let app = fullnode::tokio_host::app(config.runtime_config())?;
+    let running = config.open(app)?.start()?;
     running.shutdown_handle().request_stop();
     running.wait()
 }
