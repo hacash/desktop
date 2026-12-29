@@ -1,0 +1,17 @@
+[package]
+name = "desktop"
+version.workspace = true
+edition.workspace = true
+
+[workspace]
+resolver = "2"
+members = ["app", "rpc"]
+default-members = ["."]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+sys = { path = "../protocol/sys" }
+fullnode = { path = "../fullnodenext" }

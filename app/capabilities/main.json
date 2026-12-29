@@ -1,0 +1,40 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "allow-node-snapshot",
+    "allow-node-start",
+    "allow-node-directory",
+    "allow-node-stop",
+    "allow-desktop-locale",
+    "allow-set-desktop-locale",
+    "allow-explorer-settings",
+    "allow-explorer-status",
+    "allow-save-explorer-settings",
+    "allow-start-explorer",
+    "allow-stop-explorer",
+    "allow-set-index-paused",
+    "allow-launch-embedded-explorer",
+    "allow-watch-status",
+    "allow-watch-add",
+    "allow-wallet-source-status",
+    "allow-wallet-source-save",
+    "allow-watch-balance",
+    "allow-watch-rename",
+    "allow-watch-remove",
+    "allow-watch-import-public",
+    "allow-watch-export-public",
+    "allow-watch-draft-create",
+    "allow-watch-tx-export",
+    "allow-watch-tx-list",
+    "allow-watch-tx-archive",
+    "allow-watch-tx-import",
+    "allow-watch-tx-intake",
+    "allow-watch-tx-submit",
+    "allow-watch-tx-lookup",
+    "allow-watch-fee-quote"
+  ]
+}

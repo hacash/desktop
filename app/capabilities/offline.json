@@ -1,0 +1,31 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "offline",
+  "windows": [
+    "offline"
+  ],
+  "permissions": [
+    "allow-wallet-status",
+    "allow-wallet-set-locale",
+    "allow-wallet-lock",
+    "allow-wallet-create",
+    "allow-wallet-unlock",
+    "allow-wallet-preview-generate",
+    "allow-wallet-preview-import",
+    "allow-wallet-preview-restore",
+    "allow-wallet-confirm-preview",
+    "allow-wallet-cancel-preview",
+    "allow-wallet-rename-account",
+    "allow-wallet-add-watch",
+    "allow-wallet-remove-watch",
+    "allow-wallet-export-backup",
+    "allow-wallet-verify-backup",
+    "allow-wallet-export-public",
+    "allow-wallet-tx-create",
+    "allow-wallet-tx-inspect",
+    "allow-wallet-tx-append",
+    "allow-wallet-tx-export",
+    "allow-wallet-tx-cancel",
+    "allow-wallet-tx-merge"
+  ]
+}

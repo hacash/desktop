@@ -1,0 +1,10 @@
+[package]
+name = "hacash-mainnet-rpc"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+hacash-params = { path = "../../mainnet/params" }
+serde_json = "1"
+hex = "0.4"
+ureq = "3"

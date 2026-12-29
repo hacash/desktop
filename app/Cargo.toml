@@ -1,0 +1,53 @@
+[package]
+name = "hacash-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.92"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+chain-policy = { path = "../../protocol/policy" }
+argon2 = "0.5"
+# Transaction type/trait layer (TxBuilder, sign_address, sign_hash_for,
+# TxSign/TxProtocol): the review pipeline re-verifies bytes through the
+# same builder the protocol uses (WALLET-P2-PLAN.md §3.1.3); the SDK does
+# not re-export these.
+base = { path = "../../protocol/base" }
+bip39 = { version = "2.2", default-features = false, features = ["zeroize"] }
+chacha20poly1305 = "0.10"
+desktop = { path = "..", optional = true }
+eframe = { version = "0.34", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
+explorernext = { path = "../../explorernext" }
+field = { path = "../../protocol/field" }
+fontdb = "0.23"
+getrandom = "0.4"
+hascannext-projection = { path = "../../hascannext/adapters/projection" }
+hacash-mainnet-rpc = { path = "../rpc" }
+hascannext = { path = "../../hascannext", features = ["http-api"] }
+fs2 = "0.4"
+fullnode = { path = "../../fullnodenext", optional = true }
+hex = "0.4"
+ureq = "3"
+libsecp256k1 = { version = "0.7", default-features = false }
+protocol = { path = "../../protocol/protocol" }
+rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
+sdk = { path = "../../sdk/core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sys = { path = "../../protocol/sys" }
+tauri = { version = "2", default-features = false, features = ["wry", "x11"] }
+tempfile = "3"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+zeroize = "1"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[features]
+default = ["embedded-node"]
+embedded-node = ["dep:desktop", "dep:fullnode"]
+mainnet-candidate = []
+custom-protocol = ["tauri/custom-protocol"]
