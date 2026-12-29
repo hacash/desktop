@@ -11,6 +11,14 @@ async function mount() {
     createI18n(isTauri(), offline, params.get('lang')),
   ])
   createApp(App).provide(i18nKey, i18n).mount('#app')
+  if (isTauri() && params.get('check_ui') === '1') {
+    requestAnimationFrame(() => {
+      const root = document.querySelector<HTMLElement>('#app')
+      if (root?.innerText.trim() && root.offsetHeight > 0) {
+        document.title = offline ? 'hacash-ready-offline' : 'hacash-ready-main'
+      }
+    })
+  }
 }
 
 void mount()

@@ -20,6 +20,26 @@ use locale::Locale;
 static EXIT_PHASE: AtomicU8 = AtomicU8::new(0);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(feature = "embedded-node")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--check-node")
+    {
+        let dir = tempfile::tempdir()?;
+        if !matches!(
+            desktop::settings(dir.path()).storage,
+            fullnode::StoragePlan::Persistent {
+                backend: fullnode::Backend::Redb,
+                sync: false,
+                ..
+            }
+        ) {
+            return Err("Expected redb with asynchronous writes".into());
+        }
+        desktop::launch(dir.path())?;
+        desktop::launch(dir.path())?;
+        return Ok(());
+    }
     if std::env::args_os()
         .nth(1)
         .is_some_and(|flag| flag == wallet::ARGUMENT)
@@ -27,6 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return wallet::child_main().map_err(Into::into);
     }
     let offline = std::env::args_os().any(|arg| arg == "--offline");
+    let check_ui = std::env::args_os().any(|arg| arg == "--check-ui");
     if offline && tauri::is_dev() {
         return Err("--offline requires the desktop build with embedded frontend assets".into());
     }
@@ -96,11 +117,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .setup(move |app| {
             let root = app.path().app_data_dir()?;
             let locale = locale::load(&root);
-            let flags = format!(
+            let mut flags = format!(
                 "payments={}&fixture={}",
                 wallet::tx::profile::mainnet_enabled(),
                 wallet::tx::commands_support::SPONSORED,
             );
+            if check_ui {
+                flags.push_str("&check_ui=1");
+            }
             let (label, title, entry) = if offline {
                 let wallet =
                     wallet::commands::WalletState::new(root.join("offline-wallet"), locale);
@@ -156,6 +180,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 })
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_document_title_changed(move |window, title| {
+                    if check_ui && title == format!("hacash-ready-{label}") {
+                        // A normal window close must not pass the release check.
+                        window.app_handle().exit(42);
+                        return;
+                    }
                     if offline
                         && [
                             Locale::Chinese.offline_title(),

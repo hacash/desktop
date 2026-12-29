@@ -5,7 +5,7 @@ pub fn settings(dir: &std::path::Path) -> fullnode::FullnodeSettings {
         data_dir: dir.to_owned(),
         backend: fullnode::Backend::Redb,
         small_machine: false,
-        sync: true,
+        sync: false,
         receipts: None,
     })
 }
