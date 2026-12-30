@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 pub(crate) enum Locale {
-    #[default]
     #[serde(rename = "zh-CN")]
     Chinese,
+    #[default]
     #[serde(rename = "en-US")]
     English,
 }
@@ -113,15 +113,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stored_locale_round_trips_and_invalid_files_default_to_chinese() {
-        let root = std::env::temp_dir().join(format!("hacash-test-locale-{}", std::process::id()));
-        assert_eq!(load(&root), Locale::Chinese);
-        save(root.clone(), Locale::English).unwrap();
-        assert_eq!(load(&root), Locale::English);
-        save(root.clone(), Locale::Chinese).unwrap();
-        assert_eq!(load(&root), Locale::Chinese);
-        std::fs::write(root.join(FILE_NAME), b"\"other\"").unwrap();
-        assert_eq!(load(&root), Locale::Chinese);
-        std::fs::remove_dir_all(root).unwrap();
+    fn missing_or_invalid_preference_defaults_to_english_without_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let locale = load(dir.path());
+        assert_eq!(locale, Locale::English);
+        assert_eq!(locale.explorer_tag(), "en_US");
+        assert_eq!(locale.offline_title(), "Hacash Desktop · Offline Wallet");
+        assert!(!path.exists());
+        std::fs::write(&path, b"\"other\"").unwrap();
+        assert_eq!(load(dir.path()), Locale::English);
+        assert_eq!(std::fs::read(path).unwrap(), b"\"other\"");
+    }
+
+    #[test]
+    fn existing_language_choices_survive_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join(FILE_NAME), b"\"zh-CN\"").unwrap();
+        assert_eq!(load(root), Locale::Chinese);
+        assert_eq!(load(root).explorer_tag(), "zh_CN");
+        for locale in [Locale::English, Locale::Chinese] {
+            save(root.to_owned(), locale).unwrap();
+            assert_eq!(load(root), locale);
+        }
     }
 }

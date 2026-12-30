@@ -8,13 +8,16 @@ export interface NodeSnapshot {
   height: string | null
   error: string | null
   network: string
-  local_peer?:boolean
+  local_peer?: boolean
+  local_peer_locked?: boolean
+  sync_target?: number | null
   directory?:string
   url?:string
   free_gib?:number
   sync?:string
   stable?:number
   timestamp?:number
+  tx_count?: number | null
   stalled?:boolean
   tip?:string
   peers?:{direction:string;group:string;idle_seconds:number;connected_seconds:number}[]
@@ -31,8 +34,8 @@ const browserSnapshot: NodeSnapshot = {
   network: 'sample-b',
 }
 
-export async function nodeCommand(command: NodeCommand): Promise<NodeSnapshot> {
-  if (desktop) return invoke<NodeSnapshot>(command)
+export async function nodeCommand(command: NodeCommand, localPeer?: boolean): Promise<NodeSnapshot> {
+  if (desktop) return invoke<NodeSnapshot>(command, command === 'node_start' ? { localPeer } : undefined)
 
   if (command === 'node_start') {
     browserSnapshot.phase = 'running'

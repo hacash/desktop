@@ -36,6 +36,8 @@ pub struct NodeView {
     embedded: bool,
     network: &'static str,
     local_peer: bool,
+    local_peer_locked: bool,
+    sync_target: Option<u64>,
     height: Option<String>,
     error: Option<String>,
     directory: PathBuf,
@@ -43,6 +45,7 @@ pub struct NodeView {
     url: String,
     stable: Option<u64>,
     timestamp: Option<u64>,
+    tx_count: Option<u64>,
     sync: Option<String>,
     peers: Vec<Peer>,
     stalled: bool,
@@ -58,6 +61,8 @@ struct Peer {
 fn query(url: &str, path: &str) -> Option<Value> {
     let agent = ureq::Agent::new_with_config(
         ureq::Agent::config_builder()
+            // Let the Next read helper inspect retryable HTTP 503 bodies.
+            .http_status_as_error(false)
             .timeout_global(Some(Duration::from_secs(1)))
             .max_redirects(0)
             .proxy(None)
@@ -65,16 +70,30 @@ fn query(url: &str, path: &str) -> Option<Value> {
     );
     let body = crate::next_read::get(|| {
         let mut response = agent.get(format!("{url}/{path}")).call()?;
-        response
+        let status = response.status().as_u16();
+        if !matches!(status, 200 | 503) {
+            return Ok::<_, ureq::Error>(Vec::new());
+        }
+        let bytes = response
             .body_mut()
             .with_config()
             .limit(512 * 1024)
-            .read_to_vec()
+            .read_to_vec()?;
+        if status == 503
+            && !serde_json::from_slice(&bytes).is_ok_and(|v| crate::next_read::transient(&v))
+        {
+            return Ok(Vec::new());
+        }
+        Ok(bytes)
     })
     .ok()?;
     let value: Value = serde_json::from_slice(&body).ok()?;
     (value["ret"] == 0).then_some(value)
 }
+fn local_peer_locked() -> bool {
+    std::env::args_os().any(|arg| arg == "--local-peer")
+}
+
 impl Managed {
     pub fn new(root: PathBuf) -> Self {
         let dir = fs::read_to_string(root.join("mainnet-directory"))
@@ -82,6 +101,8 @@ impl Managed {
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
             .unwrap_or_else(|| root.join("mainnet"));
+        let local_peer = local_peer_locked()
+            || fs::read_to_string(root.join("sync-source")).is_ok_and(|v| v == "localhost");
         Self {
             root,
             dir,
@@ -92,9 +113,25 @@ impl Managed {
             port: 8082,
             #[cfg(feature = "embedded-node")]
             online: true,
-            local_peer: std::env::args_os().any(|arg| arg == "--local-peer"),
+            local_peer,
         }
     }
+    #[cfg(feature = "embedded-node")]
+    fn select_peer(&mut self, local: bool) -> Result<(), String> {
+        self.reap();
+        if self.local_peer == local {
+            return Ok(());
+        }
+        if local_peer_locked() || self.worker.is_some() {
+            return Err("Sync source is locked".into());
+        }
+        let mode = if local { "localhost" } else { "network" };
+        crate::preferences::write(&self.root, "sync-source", mode.as_bytes())
+            .map_err(|e| e.to_string())?;
+        self.local_peer = local;
+        Ok(())
+    }
+
     #[cfg(feature = "embedded-node")]
     fn start(&mut self) {
         self.reap();
@@ -208,6 +245,7 @@ impl Managed {
             url: format!("http://127.0.0.1:{}", self.port),
             network: "Hacash Mainnet · 0",
             local_peer: self.local_peer,
+            local_peer_locked: local_peer_locked(),
             ..Default::default()
         };
         if phase == "running" {
@@ -216,15 +254,17 @@ impl Managed {
             {
                 if let Some(h) = status["height"].as_u64() {
                     v.height = Some(h.to_string());
+                    v.sync_target = status["sync_target"].as_u64();
                     v.stable = status["stable_height"].as_u64();
                     v.sync = status["sync"].as_str().map(String::from);
                     if self.progress.is_none_or(|(prev, _)| prev != h) {
                         self.progress = Some((h, Instant::now()))
                     }
-                    v.stalled = v.sync.as_deref() == Some("synchronizing")
+                    v.stalled = matches!(v.sync.as_deref(), Some("synchronizing" | "publishing"))
                         && self.progress.unwrap().1.elapsed().as_secs() > 600;
                     if let Some(tip) = query(&v.url, &format!("block?height={h}")) {
                         v.timestamp = tip["timestamp"].as_u64();
+                        v.tx_count = tip["tx_count"].as_u64();
                         v.tip = tip["hash"].as_str().map(String::from);
                     }
                 }
@@ -261,14 +301,20 @@ pub async fn node_snapshot(node: State<'_, NodeState>) -> Result<NodeView, Strin
     change_node(node, |_| Ok(())).await
 }
 #[tauri::command]
-pub async fn node_start(node: State<'_, NodeState>) -> Result<NodeView, String> {
+pub async fn node_start(
+    node: State<'_, NodeState>,
+    local_peer: Option<bool>,
+) -> Result<NodeView, String> {
     #[cfg(not(feature = "embedded-node"))]
     {
-        let _ = node;
+        let _ = (node, local_peer);
         Err("This build uses an external node".into())
     }
     #[cfg(feature = "embedded-node")]
-    change_node(node, |n| {
+    change_node(node, move |n| {
+        if let Some(local) = local_peer {
+            n.select_peer(local)?;
+        }
         n.start();
         Ok(())
     })
@@ -313,6 +359,18 @@ pub async fn node_directory(node: State<'_, NodeState>) -> Result<NodeView, Stri
 mod tests {
     use super::*;
     #[test]
+    fn peer_preference_is_explicit_and_persistent() {
+        let root = tempfile::tempdir().unwrap();
+        let new = || Managed::new(root.path().into());
+        let mut node = new();
+        assert!(!node.local_peer);
+        node.select_peer(true).unwrap();
+        assert!(new().local_peer);
+        node.select_peer(false).unwrap();
+        assert!(!new().local_peer);
+    }
+
+    #[test]
     fn next_offline_restart_and_queries() {
         let root = tempfile::tempdir().unwrap();
         let mut node = Managed::new(root.path().into());
@@ -336,6 +394,9 @@ mod tests {
             };
             assert_eq!(view.height.as_deref(), Some("0"));
             assert_eq!(view.stable, Some(0));
+            assert_eq!(view.sync_target, None);
+            assert_eq!(view.tx_count, Some(0));
+            assert!(node.select_peer(true).is_err());
             assert_eq!(view.tip.as_deref(), Some(crate::next_read::genesis_hex()));
             if round == 0 {
                 let mut other = Managed::new(root.path().into());

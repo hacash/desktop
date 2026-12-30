@@ -19,6 +19,38 @@ use locale::Locale;
 
 static EXIT_PHASE: AtomicU8 = AtomicU8::new(0);
 
+// Only the bundled app may open a separate offline workspace. The caller
+// cannot pass paths, payment flags, account data or arbitrary arguments.
+#[tauri::command]
+fn open_offline_wallet() -> Result<bool, String> {
+    use std::process::{Child, Command, Stdio};
+    static CHILD: Mutex<Option<Child>> = Mutex::new(None);
+    if tauri::is_dev() {
+        return Err("embedded_assets_required".into());
+    }
+    let mut slot = CHILD.lock().map_err(|_| "offline_unavailable")?;
+    if let Some(child) = slot.as_mut() {
+        if child
+            .try_wait()
+            .map_err(|_| "offline_unavailable")?
+            .is_none()
+        {
+            return Ok(false);
+        }
+    }
+    let executable = std::env::current_exe().map_err(|_| "offline_unavailable")?;
+    *slot = Some(
+        Command::new(executable)
+            .arg("--offline")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "offline_unavailable")?,
+    );
+    Ok(true)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "embedded-node")]
     if std::env::args_os()
@@ -80,6 +112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ]);
     } else {
         builder = builder.invoke_handler(tauri::generate_handler![
+            open_offline_wallet,
             managed::node_snapshot,
             managed::node_directory,
             managed::node_start,

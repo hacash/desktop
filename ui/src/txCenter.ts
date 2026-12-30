@@ -233,9 +233,9 @@ export function useTxCenter() {
 
   // pending is a counter so the initial loads can run concurrently; the UI
   // just treats any non-zero value as busy.
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, background = false) {
     pending.value += 1
-    error.value = ''
+    if (!background) error.value = ''
     try {
       await action()
       return true
@@ -248,12 +248,12 @@ export function useTxCenter() {
     }
   }
 
-  function loadSource() {
+  function loadSource(background = false) {
     const request = ++sourceRequest
     return run(async () => {
       const report = walletNative ? await txApi.sourceStatus() : mockSourceReport()
       if (request === sourceRequest) replaceSource(report)
-    })
+    }, background)
   }
 
   // Dedicated debug harness only. A normal wallet never selects a fallback.
@@ -313,7 +313,7 @@ export function useTxCenter() {
     })
   }
 
-  function loadRecords() {
+  function loadRecords(background = false) {
     const request = ++recordsRequest
     return run(async () => {
       const report: import('./wallet').TxListReport = walletNative
@@ -328,7 +328,7 @@ export function useTxCenter() {
         damaged.value = report.damaged?.length ?? 0
         loaded.value = true
       }
-    })
+    }, background)
   }
 
   // §4.3 three-stage flow, save+export stage. Steps are separate so an export

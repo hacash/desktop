@@ -285,6 +285,12 @@ function toggleExport(id: string, event: Event) {
           <button v-if="tab !== 'backup'" type="button" class="text-button" :disabled="pending || !!preview" @click="selectTab('backup')">{{ m.wallet.backup }}</button>
         </div>
 
+        <p v-if="walletNative && tab === 'accounts' && !preview && !action && !addresses.length" class="notice wallet-offline-notice">
+          <template v-if="snapshot?.status === 'missing'">{{ locale === 'zh-CN' ? '先创建加密钱包，再随机创建或导入账户。解锁密码用于打开钱包，请单独妥善保管。' : 'Create an encrypted wallet first, then generate or import an account. Keep the unlock password separately.' }}</template>
+          <template v-else-if="isUnlocked">{{ locale === 'zh-CN' ? '下一步，选择「随机创建账户」生成新地址，或导入已有账户。' : 'Choose Create random account for a new address, or import an existing account.' }}</template>
+          <template v-else>{{ m.wallet.unlockToView }}</template>
+        </p>
+        <p v-if="done === 'exported'" class="notice wallet-offline-notice">{{ locale === 'zh-CN' ? '回到联网钱包，选择「导入公开地址」并打开刚才的 .hacwatch 文件。请将加密备份留在安全位置。' : 'In the online wallet, choose Import public addresses and open the .hacwatch file. Keep the encrypted backup separate.' }}</p>
         <section v-if="preview" class="panel workspace-panel wallet-panel" aria-labelledby="offline-preview-title">
           <div class="panel-heading"><span class="module-icon violet"><ShieldCheck :size="21" /></span><div>
             <h2 id="offline-preview-title">{{ m.wallet.previewTitles[preview.kind] }}</h2>
@@ -320,7 +326,7 @@ function toggleExport(id: string, event: Event) {
             <p v-else class="wallet-empty">{{ !walletNative ? m.wallet.offlineEmpty : isUnlocked ? m.wallet.emptyVault : m.wallet.unlockToView }}</p>
             <div class="action-row" :aria-label="m.wallet.accountActions">
               <button v-for="item in accountActions" :key="item.id" type="button"
-                      class="button secondary" :aria-pressed="action === item.id" :disabled="pending || (walletNative && !isUnlocked)" @click="selectAction(item.id)">
+                      :class="['button', isUnlocked && !addresses.length && item.id === 'create' ? 'primary' : 'secondary']" :aria-pressed="action === item.id" :disabled="pending || (walletNative && !isUnlocked)" @click="selectAction(item.id)">
                 <component :is="item.icon" :size="16" />{{ m.wallet.flows[item.id].title }}
               </button>
             </div>
@@ -392,7 +398,9 @@ function toggleExport(id: string, event: Event) {
            <p v-if="backupCheck.missing.length" class="notice error">{{locale==='zh-CN'?'遗漏账户':'Missing accounts'}} {{backupCheck.missing.join(', ')}}</p>
            <p v-if="backupCheck.changed.length" class="notice error">{{locale==='zh-CN'?'签名权限或标签不同':'Signing access or label differs'}} {{backupCheck.changed.join(', ')}}</p>
           </div>
-          <p v-if="isUnlocked && !needsBackup && addresses.length" class="form-feedback" role="status">{{ m.wallet.backupCurrent }}</p>
+          <p v-if="isUnlocked && !needsBackup && addresses.length" class="form-feedback" role="status">{{ m.wallet.backupCurrent }}
+            <button type="button" class="text-button" :disabled="pending" @click="selectTab('handoff')">{{ m.wallet.handoff }} →</button>
+          </p>
           <div class="action-row">
             <button type="button" class="button secondary" :disabled="!isUnlocked || pending" @click="exportBackup">{{ m.wallet.createBackup }}</button>
             <button type="button" class="button secondary" :disabled="snapshot?.status !== 'missing' || pending" @click="openPreview(offlineApi.restore)">{{ m.wallet.restoreBackup }}</button>

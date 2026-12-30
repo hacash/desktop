@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ChainLink from './ChainLink.vue'
 import { AlertTriangle, Archive, ArrowLeft, FileDown, FileUp, History, RefreshCw, Server, Shuffle } from 'lucide-vue-next'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { formatZhu, parseZhu } from './amount'
 import { interpolate, useI18n } from './i18n'
 import { copyWalletText, normalizeTxHex, walletNative, walletFixture, mainnetPayments, signingEnabled, type SubmitOutcome, type TxStatus } from './wallet'
@@ -53,11 +53,29 @@ const hexCopied = ref(false)
 const readOnlyUrl = ref('')
 const readOnlyLabel = ref('')
 const sourceChoice = ref('')
+const expanded = ref(false)
+const endpoint = computed(() => sourceReport.value?.sources.find(item => item.id === source.value?.sourceId)?.url)
+const showSettings = computed(() => !source.value || expanded.value || walletFixture)
+watch(() => source.value?.sourceId, () => { expanded.value = false })
 const canSubmit = computed(() => !!source.value?.synced && source.value.chainIdentityVerified !== false && source.value.capabilities.includes('submit'))
 
 const payer = computed(() => selected.value)
 const detail = computed(() => records.value.find(record => record.draftId === detailId.value) ?? null)
 
+const zh = computed(() => locale.value === 'zh-CN')
+const monitor = computed(() => {
+  const item = detail.value
+  if (!item || (walletNative && !(item.profile === 'hac-mainnet-v1' ? mainnetPayments : walletFixture))) return false
+  return ['ready', 'submitted', 'submitting', 'confirmed', 'unknown'].includes(item.status)
+})
+watch(() => detail.value?.status, status => {
+  if (status === 'confirmed') submitFeedback.value = null
+})
+const payerAccount = computed(() => props.wallet.accounts.value.find(account => account.address === detail.value?.account))
+const emitHome = () => {
+  if (payerAccount.value) props.wallet.selectedAddress.value = payerAccount.value.address
+  window.location.hash = 'wallet'
+}
 const pendingStatuses: TxStatus[] = ['draft', 'awaitingSignature', 'partial', 'ready', 'submitting', 'submitted']
 const exceptionStatuses: TxStatus[] = ['rejected', 'unknown', 'replaced']
 
@@ -193,6 +211,7 @@ async function importReturned(raw?: string, draftId?: string) {
     const result = importResult.value
     if (result?.summary && !result.requiresSelection) {
       detailId.value = result.summary.draftId
+      window.scrollTo(0, 0)
       allAccounts.value = true
       filter.value = 'all'
       rawReturn.value = ''
@@ -255,13 +274,45 @@ const canMerge = computed(() =>
     <p v-if="error" class="notice error" role="alert">{{ errorText }}</p>
     <p v-if="damaged" class="notice error" role="alert">{{ interpolate(m.txCenter.damagedRecords, { count: damaged }) }}</p>
     <p v-if="actionFeedback" class="form-feedback" role="status">{{ actionFeedback }}</p>
-    <p v-if="submitFeedback" class="notice" :class="{ error: submitFeedback === 'rejected' || submitFeedback === 'unknown' }" role="status">{{ m.txCenter.submitOutcomes[submitFeedback] }}</p>
+    <p v-if="submitFeedback && (!monitor || submitFeedback === 'rejected' || submitFeedback === 'unknown')" class="notice" :class="{ error: submitFeedback === 'rejected' || submitFeedback === 'unknown' }" role="status">{{ m.txCenter.submitOutcomes[submitFeedback] }}</p>
 
-    <section class="panel workspace-panel" aria-labelledby="txcenter-source-title">
+    <section v-if="detail && monitor" class="panel receipt" aria-live="polite" data-testid="tx-progress">
+      <div class="receipt-line">
+        <strong>{{ amountText(detail) }} → <code>{{ detail.recipient }}</code></strong>
+        <span class="chip" :class="detail.confirmationStale ? 'danger' : statusTone[detail.status]">{{ m.txCenter.statuses[detail.status] }}</span>
+      </div>
+      <p>{{ m.txCenter.detail.fee }} · {{ feeText(detail) }} · {{ m.txCenter.detail.reviewShort }} <code>{{ detail.reviewShortCode }}</code></p>
+      <p v-if="detail.confirmationStale" class="notice error">{{ m.txCenter.confirmationStale }}</p>
+      <p v-else-if="detail.status === 'confirmed'">
+        #{{ detail.includedHeight }} · {{ m.txCenter.detail.confirmations }} {{ detail.confirmations }}
+        · {{ detail.stable ? (zh ? '已稳定' : 'Stable') : (zh ? '已入块，等待稳定' : 'Included, waiting for stability') }}
+      </p>
+      <p v-else-if="detail.status === 'ready'">{{ zh ? '签名已就绪。请核对金额、收款地址和手续费，并在原生窗口确认广播。' : 'Check the amount, recipient and fee, then confirm broadcast in the native window.' }}</p>
+      <p v-else-if="detail.status === 'unknown'" class="notice error">{{ zh ? '暂时无法确认提交结果。请先重新检查，避免重复付款。' : 'Submission is uncertain. Re-check before making another payment.' }}</p>
+      <p v-else>{{ zh ? '等待交易入块。此页面每 5 秒更新，请勿重复付款。' : 'Waiting for inclusion. This page refreshes every 5 seconds. Avoid paying twice.' }}</p>
+      <div class="action-row">
+        <button v-if="detail.status === 'ready'" type="button" class="button primary" :disabled="pending > 0 || !canSubmit" @click="retry(detail)">{{ detail.profile === 'hac-mainnet-v1' ? (zh ? '核对并广播' : 'Review and broadcast') : m.txCenter.actions.retry }}</button>
+        <span v-if="detail.status === 'ready' && !canSubmit">{{ m.transfer.readOnlySource }}</span>
+        <button v-if="detail.status === 'confirmed' && payerAccount" class="button primary" type="button" @click="emitHome">{{ zh ? '查看付款账户' : 'View payer account' }}</button>
+        <button class="button secondary" type="button" :disabled="pending > 0" @click="recheck(detail)"><RefreshCw :size="15" />{{ m.txCenter.actions.recheck }}</button>
+      </div>
+    </section>
+    <section class="panel workspace-panel tx-source-panel" aria-labelledby="txcenter-source-title">
       <div class="panel-heading">
         <span class="module-icon cyan"><Server :size="22" /></span>
-        <div><h2 id="txcenter-source-title">{{ m.transfer.source }}</h2><p>{{ source ? interpolate(m.txCenter.sourceChip, { source: source.sourceId }) : m.txCenter.sourceEnableHint }}</p></div>
+        <div><h2 id="txcenter-source-title">{{ m.transfer.source }}</h2>
+          <p v-if="source">
+            <code>{{ endpoint || source.sourceId }}</code> · #{{ source.tipHeight ?? '—' }} · {{ source.synced ? m.txCenter.sourceSynced : m.txCenter.sourceUnsynced }}
+            <template v-if="source.chainId === '0'"> · {{ source.chainIdentityVerified ? (zh ? '已核验主网' : 'Mainnet verified') : m.txCenter.sourceUnverified }}
+              · {{ source.capabilities.includes('submit') ? (zh ? '主网真实付款' : 'Live mainnet payments') : (zh ? '只读' : 'Read only') }}</template>
+          </p>
+          <p v-else>{{ m.txCenter.sourceEnableHint }}</p>
+        </div>
+        <button v-if="source && !walletFixture" type="button" class="text-button panel-end" :aria-expanded="showSettings" @click="expanded = !expanded">
+          {{ expanded ? (zh ? '收起' : 'Collapse') : (zh ? '详情与设置' : 'Details and settings') }}
+        </button>
       </div>
+      <div v-show="showSettings" class="source-settings">
       <p v-if="sourceReport?.activeId && !sourceReport.sources.some(item => item.id === sourceReport?.activeId)" class="notice" role="status">
         {{ locale === 'zh-CN' ? '之前选择的节点已不可用。请手动选择其他节点。' : 'The previous source is unavailable. Select another node to continue.' }}
       </p>
@@ -289,7 +340,7 @@ const canMerge = computed(() =>
           <label class="field"><span>{{ m.txCenter.sourceChoice }}</span><select v-model="sourceChoice"><option value="">—</option><option v-for="item in sourceReport.sources" :key="item.id" :value="item.id">{{ item.label || item.id }} · {{ item.url || m.txCenter.sourceEnable }}</option></select></label>
           <button type="submit" class="button secondary" :disabled="!sourceChoice || pending > 0">{{ m.txCenter.sourceSelect }}</button>
         </form>
-        <details class="advanced-options">
+        <details class="advanced-options" :open="!source && !sourceReport?.activeId && !walletFixture">
           <summary>{{ m.txCenter.mainnetReadOnly }}</summary>
           <p class="notice">{{ m.txCenter.mainnetReadOnlyNote }}</p>
           <form class="wallet-form" @submit.prevent="connectReadOnly">
@@ -309,6 +360,7 @@ const canMerge = computed(() =>
           <button type="button" class="button secondary" :disabled="pending > 0" @click="tx.loadSource()"><RefreshCw :size="15" />{{ m.shared.refresh }}</button>
         </div>
       </template>
+      </div>
     </section>
 
     <div class="tx-filter-row" role="group" :aria-label="m.txCenter.title">
@@ -423,7 +475,7 @@ const canMerge = computed(() =>
             <div><dt>{{ m.txCenter.detail.created }}</dt><dd>{{ formatTime(detail.createdAt) }}</dd></div>
             <div v-if="detail.includedHeight !== null"><dt>{{ m.txCenter.detail.includedHeight }}</dt><dd>#{{ detail.includedHeight }} <ChainLink kind="block" :tx="tx" :query="String(detail.includedHeight)" :profile="detail.profile??'unknown'"/></dd></div>
             <div v-if="detail.includedBlockHash"><dt>{{ m.txCenter.blockHash }}</dt><dd><code>{{ detail.includedBlockHash }}</code></dd></div>
-            <div v-if="detail.confirmations !== null"><dt>{{ m.txCenter.detail.confirmations }}</dt><dd>{{detail.confirmations}} · {{locale==='zh-CN'?'后续块':'Subsequent blocks'}} {{Math.max(0,detail.confirmations-1)}} · {{locale==='zh-CN'?'稳定':'Stable'}} {{detail.stable??'—'}}</dd></div>
+            <div v-if="detail.confirmations !== null"><dt>{{ m.txCenter.detail.confirmations }}</dt><dd>{{detail.confirmations}} · {{locale==='zh-CN'?'后续块':'Subsequent blocks'}} {{Math.max(0,detail.confirmations-1)}} · {{locale==='zh-CN'?'稳定':'Stable'}} {{detail.stable == null ? '—' : detail.stable ? (zh ? '是' : 'Yes') : (zh ? '否' : 'No')}}</dd></div>
             <div v-if="detail.lastError"><dt>{{ m.txCenter.detail.lastError }}</dt><dd><code>{{ detail.lastError }}</code></dd></div>
           </dl>
           <p v-if="detail.confirmationStale" class="notice error" role="status">{{ m.txCenter.confirmationStale }}</p>
@@ -443,12 +495,9 @@ const canMerge = computed(() =>
           <div v-else class="action-row">
             <button type="button" class="button secondary" :disabled="pending > 0" @click="reexport(detail)"><FileDown :size="15" />{{ m.txCenter.actions.reexport }}</button>
             <button v-if="walletNative" type="button" class="button secondary" :disabled="pending > 0" @click="revealHex">{{ m.transfer.rawExport }}</button>
-            <button type="button" class="button secondary" :disabled="pending > 0" @click="recheck(detail)"><RefreshCw :size="15" />{{ m.txCenter.actions.recheck }}</button>
-            <button v-if="detail.status === 'ready' || (detail.status === 'unknown' && retryable.has(detail.draftId))" type="button" class="button primary" :disabled="pending > 0 || !canSubmit" @click="retry(detail)">
-              {{ detail.status === 'ready' ? m.txCenter.actions.retry : m.txCenter.resend }}
-            </button>
-            <button type="button" class="button secondary" disabled :title="m.txCenter.publicDetailDisabled" :aria-label="m.txCenter.publicDetailDisabled">
-              {{ m.txCenter.actions.publicDetail }}
+            <button v-if="!monitor" type="button" class="button secondary" :disabled="pending > 0" @click="recheck(detail)"><RefreshCw :size="15" />{{ m.txCenter.actions.recheck }}</button>
+            <button v-if="detail.status === 'unknown' && retryable.has(detail.draftId)" type="button" class="button primary" :disabled="pending > 0 || !canSubmit" @click="retry(detail)">
+              {{ m.txCenter.resend }}
             </button>
             <button v-if="detail.status !== 'archived'" type="button" class="button secondary" :disabled="pending > 0" @click="archive(detail)"><Archive :size="15" />{{ m.txCenter.actions.archive }}</button>
           </div>
@@ -464,3 +513,12 @@ const canMerge = computed(() =>
     </div>
   </section>
 </template>
+
+<style scoped>
+.tx-source-panel { grid-template-columns: minmax(0,1fr); padding: 15px 20px; margin-bottom: 0; gap: 0; }
+.tx-source-panel .panel-heading { overflow-wrap: anywhere; }
+.tx-source-panel .panel-end { flex-shrink: 0; }
+.source-settings { width: 100%; display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; padding-top: 16px; }
+.receipt { display: grid; gap: 10px; border-left: 4px solid var(--accent); padding: 18px 20px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.receipt-line { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 15px; }
+</style>

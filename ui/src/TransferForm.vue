@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { AlertTriangle, ArrowLeft, RefreshCw, WalletCards } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import {
   addZhu, feeExceedsOnePercent, feeRatioPercentText, formatZhu, parseZhu,
   subtractZhu, zhuFromHacInput,
@@ -17,7 +17,7 @@ import type { WatchWalletState } from './watchWallet'
 // field before a draft is created.
 
 const { m, locale } = useI18n()
-const props = defineProps<{ wallet: WatchWalletState; tx: TxCenterState }>()
+const props = defineProps<{ active: boolean; wallet: WatchWalletState; tx: TxCenterState }>()
 defineEmits<{ home: [] }>()
 const { selected, accounts } = props.wallet
 const tx = props.tx
@@ -63,23 +63,29 @@ const payerBalanceProvenance = computed(() => {
   pieces.push(interpolate(m.value.transfer.balanceUpdatedAt, { time: formatTime(balance.readAt) }))
   return ` · ${pieces.join(' · ')}`
 })
-// p2/d1-source: fetch the balance as soon as a payer is selected (native
-// only; the browser preview keeps its static mock) and the fee quote once
-// the source snapshot reports a synced node.
+// Source registries only return cached balances for implicit reads. Keep
+// the persistent draft component idle while a different page is visible.
 watch(() => payer.value?.address, address => {
   if (address === feePayerAddress.value) feePayerAddress.value = ''
-  if (!address || !walletNative) return
-  const known = balances.value[address]
-  if (!known || known.state === 'unknown' || known.state === 'stale') void tx.refreshBalance(address)
+})
+watch([profile, sourceIdentity, sourceCanDraft, () => props.active], () => {
+  if (source.value?.chainId === '0') feePayerAddress.value = ''
+  if (props.active && sourceCanDraft.value) void tx.loadFeeQuote(profile.value)
 }, { immediate: true })
-watch([profile, sourceIdentity], () => {
-  if(source.value?.chainId==='0') feePayerAddress.value=''
-  if (sourceCanDraft.value) void tx.loadFeeQuote(profile.value)
-  if (walletNative && payer.value && source.value) void tx.refreshBalance(payer.value.address)
-  if (walletNative && feePayer.value && source.value) void tx.refreshBalance(feePayer.value.address)
+watch([() => props.active, sourceIdentity, () => payer.value?.address, feePayerAddress], () => {
+  if (!props.active || !source.value || !walletNative) return
+  for (const account of [payer.value, feePayer.value]) {
+    if (account && !balances.value[account.address]) void tx.refreshBalance(account.address)
+  }
 }, { immediate: true })
-watch(feePayer, account => {
-  if (walletNative && account && source.value) void tx.refreshBalance(account.address)
+watch(stage, () => {
+  if (props.active) window.scrollTo(0, 0)
+}, { flush: 'post' })
+const suggestedFee = computed(() => {
+  const quote = feeQuote.value
+  if (quote?.unit !== 'zhu' || !quote.suggestedZhu) return null
+  const zhu = parseZhu(quote.suggestedZhu)
+  return zhu ? formatZhu(zhu) : null
 })
 const balanceKnown = computed(() => (payerBalance.value?.state === 'value' || payerBalance.value?.state === 'zero') && parseZhu(payerBalance.value.amountZhu) !== null)
 const amountZhu = computed(() => amount.value.trim() ? zhuFromHacInput(amount.value) : null)
@@ -152,7 +158,10 @@ function goReview() {
   if (feeZhu.value === null) feeError.value = m.value.transfer.errorFee
   else if (feeTooHigh.value) feeError.value = interpolate(m.value.transfer.errorFeeMax, { max: formatZhu(absoluteMaxZhu.value ?? 0n) })
   if (useCustomTimeValue.value && !customTimeValid.value) timeError.value = m.value.transfer.timestampHint
-  if (recipientError.value || amountError.value || feeError.value || timeError.value) return
+  if (recipientError.value || amountError.value || feeError.value || timeError.value) {
+    void nextTick(() => document.querySelector<HTMLInputElement>('.tx-panel input[aria-invalid="true"]')?.focus())
+    return
+  }
   if (!payer.value || !sourceCanDraft.value || (sponsored.value && !feePayer.value)) return
   reviewTime.value = useCustomTimeValue.value ? Number(customTime.value.trim()) : Math.floor(Date.now() / 1000)
   stage.value = 'review'
@@ -262,9 +271,10 @@ const stageLabels = computed(() => m.value.transfer.stages)
         <form class="wallet-form" novalidate @submit.prevent="goReview">
           <label class="field">
             <span>{{ m.transfer.recipient }}</span>
-            <input v-model="recipient" autocomplete="off" spellcheck="false" list="transfer-recipient-history"
+            <input v-model="recipient" @input="recipientError = ''" autocomplete="off" spellcheck="false" list="transfer-recipient-history"
                    :aria-invalid="!!recipientError" :aria-describedby="recipientError ? 'transfer-recipient-error' : undefined" required />
           </label>
+          <p v-if="recipientError" id="transfer-recipient-error" class="notice error" role="alert">{{ recipientError }}</p>
           <datalist id="transfer-recipient-history">
             <option v-for="item in recipients" :key="item" :value="item" />
           </datalist>
@@ -272,16 +282,18 @@ const stageLabels = computed(() => m.value.transfer.stages)
 
           <label class="field">
             <span>{{ m.transfer.amount }}</span>
-            <input v-model="amount" inputmode="decimal" autocomplete="off" spellcheck="false"
+            <input v-model="amount" @input="amountError = ''" inputmode="decimal" autocomplete="off" spellcheck="false"
                    :aria-invalid="!!amountError" :aria-describedby="amountError ? 'transfer-amount-error' : undefined" required />
           </label>
+          <p v-if="amountError" id="transfer-amount-error" class="notice error" role="alert">{{ amountError }}</p>
           <p class="wallet-muted">{{ m.transfer.amountRule }}</p>
 
           <label class="field">
             <span>{{ m.transfer.fee }}</span>
-            <input v-model="fee" inputmode="decimal" autocomplete="off" spellcheck="false"
+            <input v-model="fee" @input="feeError = ''" inputmode="decimal" autocomplete="off" spellcheck="false"
                    :aria-invalid="!!feeError" :aria-describedby="feeError ? 'transfer-fee-error' : undefined" required />
           </label>
+          <p v-if="feeError" id="transfer-fee-error" class="notice error" role="alert">{{ feeError }}</p>
           <p class="wallet-muted">{{ m.transfer.feeRule }}</p>
           <label v-if="!walletNative || walletFixture" class="field"><span>{{ m.sign.fields.feePayer }}</span>
             <select v-model="feePayerAddress" :disabled="source?.chainId==='0'">
@@ -292,8 +304,8 @@ const stageLabels = computed(() => m.value.transfer.stages)
           <p v-if="sponsored" class="notice">{{ m.transfer.sponsorNote }}<template v-if="feePayer"><br />{{ m.transfer.balance }} · {{ displayZhu(sponsorZhu) }} <button class="text-button" type="button" :disabled="txPending" @click="tx.refreshBalance(feePayer.address, true)">{{ m.shared.refresh }}</button></template></p>
           <div class="tx-quote-row" role="group" :aria-label="m.transfer.fee">
             <template v-if="feeQuote">
-              <span class="chip neutral">{{ m.transfer.feeFloor }} · {{ feeQuote.floorZhu ?? m.shared.unknown }} {{ feeQuote.unit }}</span>
-              <span class="chip neutral">{{ m.transfer.feeSuggested }} · {{ feeQuote.suggestedZhu ?? m.shared.unknown }} {{ feeQuote.unit }}</span>
+              <span class="chip neutral">{{ m.transfer.feeFloor }} · {{ displayZhu(parseZhu(feeQuote.floorZhu ?? '')) }}</span>
+              <button v-if="suggestedFee" type="button" class="text-button" @click="fee = suggestedFee; feeError = ''">{{ locale === 'zh-CN' ? '填入建议手续费' : 'Use suggested fee' }} · {{ suggestedFee }} HAC</button>
               <span class="chip danger">{{ m.transfer.feeAbsoluteMax }} · {{ displayZhu(absoluteMaxZhu) }}</span>
               <span v-if="feeQuote.applicableHeight !== null" class="wallet-muted">{{ m.transfer.quoteHeight }} #{{ feeQuote.applicableHeight }}</span>
             </template>
@@ -317,12 +329,9 @@ const stageLabels = computed(() => m.value.transfer.stages)
             <div><dt>{{ m.transfer.source }}</dt><dd>{{ source ? interpolate(m.txCenter.sourceChip, { source: source.sourceId }) : m.transfer.sourceMissing }}<template v-if="source && !source.synced"> · {{ m.transfer.balanceStale }}</template></dd></div>
           </dl>
 
-          <p v-if="recipientError" id="transfer-recipient-error" class="notice error" role="alert">{{ recipientError }}</p>
-          <p v-if="amountError" id="transfer-amount-error" class="notice error" role="alert">{{ amountError }}</p>
-          <p v-if="feeError" id="transfer-fee-error" class="notice error" role="alert">{{ feeError }}</p>
           <p v-if="timeError" class="notice error" role="alert">{{ timeError }}</p>
           <p v-if="txError" class="notice error" role="alert">{{ txError }}</p>
-          <p v-if="!sourceCanDraft" class="notice" role="status">{{ m.transfer.readOnlySource }}</p>
+          <p v-if="!sourceCanDraft" class="notice" role="status">{{ m.transfer.readOnlySource }} <a class="text-button" href="#/wallet/txcenter">{{ m.wallet.txCenterEntry }} →</a></p>
           <div class="action-row">
             <button class="button primary" type="submit" :disabled="txPending || !payer || !sourceCanDraft || (sponsored && !feePayer) || (useCustomTimeValue && !customTimeValid)">{{ m.transfer.toReview }}</button>
           </div>
@@ -398,6 +407,10 @@ const stageLabels = computed(() => m.value.transfer.stages)
         <p v-else-if="txPending" class="wallet-muted" role="status">{{ m.transfer.exportPendingFile }}</p>
         <p v-else-if="txError" class="notice error" role="alert">{{ txError }}<template v-if="!walletNative"> {{ m.transfer.exportFailed }}</template></p>
         <p v-else class="notice" role="status">{{ m.transfer.exportFailed }}</p>
+        <div v-if="exported" class="notice">
+          <span>{{ locale === 'zh-CN' ? '请在离线钱包核对并签名，再到交易中心导入 .hacsigned 文件。' : 'Review and sign in the offline wallet, then import the .hacsigned file in the transaction center.' }}</span>
+          <a class="button primary" :href="'#/wallet/txcenter?draft=' + saved.draftId">{{ m.wallet.txCenterEntry }} →</a>
+        </div>
         <div class="action-row">
           <button type="button" class="button secondary" :disabled="txPending" @click="reexport">{{ m.txCenter.actions.reexport }}</button>
           <button v-if="walletNative" type="button" class="button secondary" :disabled="txPending" @click="showRaw">{{ m.transfer.rawExport }}</button>

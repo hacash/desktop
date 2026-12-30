@@ -66,7 +66,11 @@ export function useWatchWallet() {
   }
 
   function importPublic(locale: Locale) {
-    return run(async () => setAccounts((await watchApi.importPublic(locale)).accounts))
+    return run(async () => {
+      const existing = new Set(accounts.value.map(account => account.address))
+      const imported = (await watchApi.importPublic(locale)).accounts
+      setAccounts(imported, imported.find(account => !existing.has(account.address))?.address)
+    })
   }
 
   function exportPublic(id: string, locale: Locale) {

@@ -146,12 +146,13 @@ class Harness:
                     'WebKit status chip did not show ' + text)
 
     def language(self, view, code):
-        wait(lambda: self.evaluate(view, f'''const button=document.querySelector('.topbar button[lang="{code}"]');
-            if (!button) return false;
+        wait(lambda: self.evaluate(view, f'''const trigger=document.querySelector('.topbar .language-trigger');
+            if (!trigger || trigger.getAttribute('aria-disabled') === 'true') return false;
             if (document.documentElement.lang === {literal(code)}) return true;
-            if (button.disabled) return false;
+            const button=document.querySelector('.topbar .language-menu button[lang="{code}"]');
+            if (!button) {{ trigger.click(); return false; }}
             button.click(); return true;'''), 'language control unavailable')
-        return wait(lambda: self.evaluate(view, 'return document.documentElement.lang === ' + literal(code) + ';'), 'language did not change')
+        return wait(lambda: self.evaluate(view, 'return !document.querySelector(".language-menu") && document.documentElement.lang === ' + literal(code) + ';'), 'language did not change')
 
     def until_status(self, view, predicate, description, timeout=20):
         def ready():
@@ -231,7 +232,7 @@ Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(),*map(int,sys.argv[1:5])
 def check_fences(app, view):
     values = app.evaluate(view, '''const checks={}; for (const [cmd,args] of Object.entries({node_snapshot:{},explorer_settings:{},
       save_explorer_settings:{settings:{mode:'none'}},explorer_status:{},start_explorer:{},stop_explorer:{},set_index_paused:{paused:true},
-      launch_embedded_explorer:{query:null},desktop_locale:{},set_desktop_locale:{locale:'en-US'}})) {
+      launch_embedded_explorer:{query:null},open_offline_wallet:{},desktop_locale:{},set_desktop_locale:{locale:'en-US'}})) {
       try { await window.__TAURI_INTERNALS__.invoke(cmd,args);checks[cmd]=false; } catch { checks[cmd]=true; }
     } return checks;''')
     assert all(values.values()), values
@@ -242,6 +243,8 @@ def run_online(app):
     args = app.args
     process, view = app.launch('online')
     wait(lambda: app.evaluate(view, 'if (!document.querySelector(`a[href="#explorer"]`)) return false; location.hash="#explorer";return true;'), 'no Explorer navigation link')
+    assert app.evaluate(view, 'return document.documentElement.lang === "en-US";')
+    app.language(view, 'zh-CN')
     wait(lambda: app.evaluate(view, 'return document.body.innerText.includes("主网全节点地址");'), 'no Explorer controls')
     app.field(view, '主网全节点地址', args.fullnode)
     app.screenshot('native-no-index')
@@ -349,7 +352,8 @@ def run_online(app):
 
 def run_offline(app):
     process, view = app.launch('offline')
-    wait(lambda: app.evaluate(view, 'return document.body.innerText.includes("离线");'), 'offline UI missing')
+    wait(lambda: app.evaluate(view, 'return document.body.innerText.includes("Offline wallet");'), 'English offline UI missing')
+    app.language(view, 'zh-CN')
     commands = check_fences(app, view)
     assets = app.evaluate(view, 'return performance.getEntriesByType("resource").map(r=>r.name);')
     assert all(url.startswith('tauri://localhost/') for url in assets), assets

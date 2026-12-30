@@ -21,4 +21,13 @@ async function mount() {
   }
 }
 
-void mount()
+void mount().catch(() => {
+  const root = document.getElementById('app')
+  if (!root) return
+  const retry = document.createElement('button')
+  retry.className = 'button primary'
+  retry.textContent = '重新加载 · Reload'
+  retry.addEventListener('click', () => window.location.reload())
+  root.classList.add('boot')
+  root.replaceChildren('Hacash Desktop', retry)
+})

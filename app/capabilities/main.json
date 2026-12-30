@@ -5,6 +5,7 @@
     "main"
   ],
   "permissions": [
+    "allow-open-offline-wallet",
     "allow-node-snapshot",
     "allow-node-start",
     "allow-node-directory",

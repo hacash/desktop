@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { version as appVersion } from '../package.json'
 import {
-  Activity, ArrowRight, Box, ChevronRight, CircleHelp, Compass, Globe2,
-  HardDrive, House, Layers3, Play, Radio, RefreshCw, Search, Server, Settings, ShieldCheck,
-  Square, WalletCards,
+  Activity, ArrowRight, ChevronRight, CircleHelp, Compass, Globe2,
+  HardDrive, House, Layers3, Radio, RefreshCw, Search, Server, Settings, ShieldCheck,
+  WalletCards,
 } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import NodeDetails from './NodeDetails.vue'
@@ -14,8 +14,9 @@ import TransferForm from './TransferForm.vue'
 import TxCenter from './TxCenter.vue'
 import WatchWallet from './WatchWallet.vue'
 import { interpolate, useI18n } from './i18n'
-import type { IndexMode } from './explorer'
+import { readExplorer, type IndexMode } from './explorer'
 import { desktop, nodeCommand, type NodeCommand, type NodeSnapshot } from './node'
+import { progress, sampleRate, speedChanged, type Sample } from './sync'
 import { useTxCenter } from './txCenter'
 import { useWatchWallet } from './watchWallet'
 
@@ -54,37 +55,52 @@ const snapshot = ref<NodeSnapshot | null>(null)
 const pending = ref<NodeCommand | null>(null)
 const nodeError = ref('')
 const status = computed(() => pending.value === 'node_start' ? 'starting' : pending.value === 'node_stop' ? 'stopping' : snapshot.value?.phase)
-const nodeStatus = computed(() => status.value ? m.value.phase[status.value] : pending.value ? m.value.shared.loading : m.value.shared.pending)
-const nodeTone = computed(() => status.value === 'running' ? 'ready' : status.value === 'failed' || nodeError.value ? 'danger' : 'neutral')
+const synced = computed(() => status.value === 'running' && snapshot.value?.sync === 'synced')
+const nodeStatus = computed(() => {
+  const sync = snapshot.value?.sync
+  if (status.value === 'running' && sync && Object.hasOwn(m.value.node.sync, sync))
+    return m.value.node.sync[sync as keyof typeof m.value.node.sync]
+  return status.value ? m.value.phase[status.value] : m.value.shared.loading
+})
+const nodeTone = computed(() => status.value === 'failed' || nodeError.value || snapshot.value?.error ? 'danger' : synced.value ? 'ready' : 'neutral')
+const stats = computed(() => progress(snapshot.value?.height ?? null, snapshot.value?.sync_target, synced.value))
+const rate = ref<number | null>(null)
+const variableRate = ref(false)
+const samples: Sample[] = []
 const network = computed(() => {
   const name = snapshot.value?.network
   return !name ? m.value.shared.pending : name === 'sample-b' ? m.value.node.sampleNetwork : name
 })
-const observesNode = computed(() => page.value === 'overview' || page.value === 'node')
-const canStart = computed(() => snapshot.value?.embedded !== false && !pending.value && (!status.value || status.value === 'stopped' || status.value === 'failed'))
-const canStop = computed(() => !pending.value && (status.value === 'starting' || status.value === 'running'))
-
-async function updateNode(command: NodeCommand) {
-  if (pending.value) return
-  pending.value = command
-  nodeError.value = ''
+// Background reads must not disable Stop or overwrite a later user action.
+let revision = 0
+let reading = false
+async function updateNode(command: NodeCommand, local?: boolean, background = false) {
+  if (pending.value || (background && reading)) return
+  const request = ++revision
+  if (background) reading = true
+  else pending.value = command
   try {
-    snapshot.value = await nodeCommand(command)
+    const next = await nodeCommand(command, local)
+    if (request !== revision) return
+    snapshot.value = next
+    nodeError.value = ''
+    const tracking = next.phase === 'running' && (next.sync === 'synchronizing' || next.sync === 'publishing') && next.height != null
+    rate.value = sampleRate(samples, tracking ? Number(next.height) : null, performance.now())
+    variableRate.value = speedChanged(samples)
   } catch (error) {
-    nodeError.value = error instanceof Error ? error.message : String(error)
+    if (request === revision) nodeError.value = error instanceof Error ? error.message : String(error)
   } finally {
-    pending.value = null
+    if (background) reading = false
+    else pending.value = null
   }
 }
 
-watch([observesNode, locale], ([visible]) => {
-  if (visible) void updateNode('node_snapshot')
-}, { immediate: true })
+void updateNode('node_snapshot')
 
 function syncPage() {
   page.value = pageFromHash()
   const view = walletViewFromHash()
-  if (view) walletView.value = view
+  if (page.value === 'wallet') walletView.value = view ?? 'accounts'
 }
 
 function go(nextPage: Page) {
@@ -92,8 +108,7 @@ function go(nextPage: Page) {
   page.value = nextPage
 }
 
-// Back buttons inside the transfer/tx-center views land on the account list,
-// while the sidebar keeps restoring the last active wallet sub-page.
+// The sidebar and browser Back both restore the account list at #wallet.
 function goWalletHome() {
   walletView.value = 'accounts'
   window.location.hash = 'wallet'
@@ -101,7 +116,7 @@ function goWalletHome() {
 }
 
 function refreshWhenVisible() {
-  if (document.visibilityState === 'visible' && observesNode.value) void updateNode('node_snapshot')
+  if (document.visibilityState === 'visible') void updateNode('node_snapshot', undefined, true)
 }
 
 let poll: number | undefined
@@ -128,7 +143,17 @@ const modules = [
 const headerQuery = ref('')
 const explorerSearch = ref({ text: '', id: 0 })
 const sourceMode = ref<IndexMode | null>(null)
-const sourceLabel = computed(() => sourceMode.value ? m.value.explorer.modes[sourceMode.value].label : m.value.shared.pending)
+const sourceFailed = ref(false)
+watch(page, async current => {
+  if (current !== 'overview' && current !== 'settings') return
+  try {
+    const { draft } = await readExplorer()
+    if (page.value === current) sourceMode.value = draft.mode
+    sourceFailed.value = false
+  } catch { sourceFailed.value = true }
+}, { immediate: true })
+watch([page, walletView], () => window.scrollTo(0, 0))
+const sourceLabel = computed(() => sourceMode.value ? m.value.explorer.modes[sourceMode.value].label : sourceFailed.value ? m.value.shared.unknown : m.value.shared.pending)
 let nextSearchId = 0
 
 function submitGlobalSearch() {
@@ -164,8 +189,8 @@ let txTimer: number | undefined
 onMounted(() => {
   txTimer = window.setInterval(() => {
     if (page.value !== 'wallet' || document.visibilityState !== 'visible' || txCenter.pending.value) return
-    if (walletView.value === 'txcenter') void txCenter.loadRecords()
-    void txCenter.loadSource()
+    if (walletView.value === 'txcenter') void txCenter.loadRecords(true)
+    void txCenter.loadSource(true)
   }, 5000)
 })
 onUnmounted(() => window.clearInterval(txTimer))
@@ -184,6 +209,11 @@ const diagnostic = ref(false)
           <span>{{ m.nav[item.id] }}</span>
         </a>
       </nav>
+      <a v-if="status === 'running'" class="side-sync" href="#node">
+        <strong><Activity :size="15"/> {{ nodeStatus }}</strong>
+        <span v-if="snapshot?.height != null">#{{ number(Number(snapshot.height)) }} <b v-if="stats?.percent != null">{{ number(stats.percent) }}%</b></span>
+        <div v-if="stats?.percent != null" class="progress-meter"><span :style="{width: stats.percent + '%'}"></span></div>
+      </a>
       <div class="side-footer"><Layers3 :size="17" /><span>{{ m.shared.development }}</span><small>v{{ appVersion }}</small></div>
     </aside>
 
@@ -208,8 +238,9 @@ const diagnostic = ref(false)
             <div class="hero-content">
               <div class="hero-kicker"><span></span>{{ desktop ? m.overview.desktop : m.shared.browserPreview }}</div>
               <h1>{{ m.overview.heading }}</h1>
-              <p>{{ m.overview.description }}</p>
-              <a class="button hero-button" href="#node">{{ m.overview.viewNode }} <ArrowRight :size="16" /></a>
+              <p v-if="status === 'running'">{{ nodeStatus }} <template v-if="snapshot?.height != null">· #{{ number(Number(snapshot.height)) }}</template> <template v-if="stats?.percent != null">· {{ number(stats.percent) }}%</template></p>
+              <p v-else>{{ m.overview.description }}</p>
+              <a class="button hero-button" :href="synced || snapshot?.embedded === false ? '#explorer' : '#node'">{{ synced || snapshot?.embedded === false ? m.node.next : m.overview.viewNode }} <ArrowRight :size="16" /></a>
             </div>
           </section>
 
@@ -237,38 +268,20 @@ const diagnostic = ref(false)
         </template>
 
         <template v-else-if="page === 'node'">
-          <div class="page-heading">
-            <div><h1>{{ m.nav.node }}</h1><p>{{ m.node.description }}</p></div>
-            <span class="chip network"><Radio :size="15" />{{ desktop ? m.node.sample : m.shared.browserPreview }}</span>
-          </div>
-          <section class="panel workspace-panel">
-            <div class="panel-heading">
-              <span class="module-icon violet"><Server :size="23" /></span>
-              <div><h2>{{ m.node.control }}</h2><p>{{ snapshot?.embedded === false ? m.node.externalOnly : m.node.controlDescription }}</p></div>
-              <span class="chip panel-end" :class="nodeTone" role="status"><i></i>{{ nodeStatus }}</span>
-            </div>
-            <div class="detail-grid">
-              <div><Radio :size="18" /><span>{{ m.node.network }}</span><strong>{{ network }}</strong></div>
-              <div><Box :size="18" /><span>{{ m.node.height }}</span><strong>{{ snapshot?.height ?? m.shared.unknown }}</strong></div>
-              <div><Activity :size="18" /><span>{{ m.node.target }}</span><strong>{{ m.shared.unknown }}</strong></div>
-            </div>
-            <p v-if="nodeError || snapshot?.error" class="notice error" role="alert">{{ nodeError || snapshot?.error }}</p>
-            <div class="action-row">
-              <button class="button primary" type="button" :disabled="!canStart" @click="updateNode('node_start')"><Play :size="16" />{{ m.node.start }}</button>
-              <button class="button secondary" type="button" :disabled="!canStop" @click="updateNode('node_stop')"><Square :size="15" />{{ m.node.stop }}</button>
-              <button class="button secondary" type="button" :disabled="!!pending" @click="updateNode('node_snapshot')"><RefreshCw :size="15" />{{ m.shared.refresh }}</button>
-            </div>
-          </section>
-          <NodeDetails v-if="snapshot && desktop && snapshot.embedded !== false" :node="snapshot" :tx="txCenter" :can-start="canStart" @directory="updateNode('node_directory')" />
+          <NodeDetails v-if="snapshot" :node="snapshot" :pending="pending" :error="nodeError" :status="nodeStatus" :rate="rate" :variable-rate="variableRate" @command="updateNode" />
+          <p v-else-if="nodeError" class="notice error" role="alert">{{ nodeError }} <button class="text-button" @click="updateNode('node_snapshot')">{{ m.shared.retry }}</button></p>
+          <p v-else role="status">{{ m.shared.loading }}</p>
         </template>
 
-        <ExplorerPanel v-else-if="page === 'explorer'" :search="explorerSearch" @mode="mode => sourceMode = mode" @search-handled="acknowledgeSearch" />
+        <ExplorerPanel v-else-if="page === 'explorer'" :node="snapshot" :search="explorerSearch" @mode="mode => sourceMode = mode" @search-handled="acknowledgeSearch" />
 
         <template v-else-if="page !== 'wallet'">
           <div class="page-heading"><h1>{{ m.nav.settings }}</h1><p>{{ m.settings.description }}</p></div>
           <section class="panel workspace-panel" aria-labelledby="language-settings-title">
-            <div class="panel-heading"><span class="module-icon violet"><Globe2 :size="22" /></span><div><h2 id="language-settings-title">{{ m.shared.language }}</h2><p>{{ m.shared.languageHelp }}</p></div></div>
-            <LanguageSwitch :show-error="false" />
+            <div class="panel-heading">
+              <div><h2 id="language-settings-title">{{ m.shared.language }}</h2><p>{{ m.shared.languageHelp }}</p></div>
+              <LanguageSwitch class="panel-end" :show-error="false" />
+            </div>
           </section>
           <section class="panel workspace-panel">
             <div class="panel-heading"><span class="module-icon violet"><Settings :size="22" /></span><div><h2>{{ m.settings.info }}</h2><p>{{ m.settings.appPreview }}</p></div></div>
@@ -285,8 +298,8 @@ const diagnostic = ref(false)
         <!-- Wallet sub-pages stay mounted so an unfinished transfer draft and
              the transaction-center state survive navigating away and back. -->
         <div v-show="page === 'wallet'" class="wallet-pages">
-          <WatchWallet v-show="walletView === 'accounts'" :wallet="watchWallet" :tx="txCenter" />
-          <TransferForm v-show="walletView === 'transfer'" :wallet="watchWallet" :tx="txCenter" @home="goWalletHome" />
+          <WatchWallet :node="snapshot" v-show="walletView === 'accounts'" :wallet="watchWallet" :tx="txCenter" />
+          <TransferForm :active="page === 'wallet' && walletView === 'transfer'" v-show="walletView === 'transfer'" :wallet="watchWallet" :tx="txCenter" @home="goWalletHome" />
           <TxCenter v-show="walletView === 'txcenter'" :wallet="watchWallet" :tx="txCenter" @home="goWalletHome" />
         </div>
       </main>

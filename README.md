@@ -38,6 +38,18 @@ its own, run `npm --prefix ui run dev`.
 
 The desktop starts with the mainnet node stopped. Starting it enables outbound peer connections and a loopback API at `http://127.0.0.1:8082`. The default data folder on Linux is `$XDG_DATA_HOME/org.hacash.desktop/mainnet`, falling back to `~/.local/share/org.hacash.desktop/mainnet`. Exit stops and joins the managed node.
 
+### First run with a local peer
+
+1. Open **Local node**, choose **Local peer only** and press **Start node**. Desktop remembers the selection on start. This mode connects only to the P2P peer at `127.0.0.1:3337`. The optional `--local-peer` flag locks the selection for one launch. Keep Desktop's data directory separate from the other node's directory.
+2. Follow the local height and the target reported by connected history peers. The time estimate uses up to 30 seconds of recent progress. Missing peer heights hide the estimate. Completion requires the node to report `synced`. Stop and restart to resume from disk.
+3. Choose **Configure Explorer**. Keep the local HTTP endpoint `http://127.0.0.1:8082` for this node. **Start and open Explorer** uses the settings shown. Basic block and balance queries need no index. A local index has a separate progress indicator and follows stable blocks.
+4. In **Wallet**, choose **Open offline wallet** to start a separate process with bundled assets. It does not disconnect the computer or inherit payment permission. For an air-gapped setup, use the offline wallet on a disconnected device. Create the encrypted wallet and a random account, save an encrypted backup and export the public address from **Public address handoff**. Only the `.hacwatch` file goes to the online workspace.
+5. Choose **Import public addresses** in the online wallet. Choose **Use local node**, review the URL and permissions in the native dialog, then click **Check balance**. The wallet and Explorer keep independent source settings.
+
+For frontend regression tests after building the UI, run `node --experimental-strip-types --test ui/tests/sync.mjs` and `node ui/tests/explorer-browser.mjs`. The latter uses an IPC fixture. The [isolated native payment test](docs/NEXT-RANKING-INTEGRATION.md) checks the displayed payer balance, two independent mempools and automatic confirmation without public submission.
+
+### Explorer
+
 Open **Block explorer** to configure the Explorer data sources.
 Desktop loads the Explorer from the sibling `explorer` crate in an isolated window.
 Select the runtime under **Explorer → Advanced settings**. Existing settings use
@@ -50,7 +62,11 @@ Caching is off by default. The shipped application runs without Node.js.
 
 ## Language
 
-Use **简体中文** or **English** in the toolbar or under **Settings**. Desktop
+Desktop, Explorer and the offline wallet start in English on a fresh profile.
+Existing language preferences are preserved. The offline wallet uses its
+own saved choice if available and otherwise inherits the desktop language.
+Open the language icon in the toolbar, under **Settings**, or in the Explorer
+footer. A check mark identifies the current language in the menu. Desktop
 saves the language in its application data and applies it to an open Explorer
 window. The page path, query parameters and fragment stay in place, and indexing
 continues with the same checkpoint and listeners.

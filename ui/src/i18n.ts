@@ -2,13 +2,13 @@ import { invoke } from '@tauri-apps/api/core'
 import { computed, inject, ref, watchEffect, type InjectionKey } from 'vue'
 import { messages, type Locale } from './messages'
 
-const DEFAULT_LOCALE: Locale = 'zh-CN'
+const DEFAULT_LOCALE: Locale = 'en-US'
 const ONLINE_KEY = 'hacash.desktop.locale'
 const OFFLINE_KEY = 'hacash.desktop.offline.locale'
 
 export const languages: ReadonlyArray<{ locale: Locale; label: string }> = [
-  { locale: 'zh-CN', label: '简体中文' },
   { locale: 'en-US', label: 'English' },
+  { locale: 'zh-CN', label: '简体中文' },
 ]
 
 function knownLocale(value: unknown): value is Locale {

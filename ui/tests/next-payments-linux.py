@@ -41,6 +41,10 @@ def new_signer(b, output):
     b.click(view, 'Confirm and save')
     b.confirm('Confirm account address')
     address, = b.wait_accounts(view, 1)
+    b.click(view, 'Encrypted backup')
+    b.click(view, 'Export encrypted backup')
+    b.choose_file('Save encrypted wallet backup', output.with_suffix('.hacbackup'))
+    b.text(view, 'Encrypted backup exported.')
     b.click(view, 'Public address handoff')
     assert b.evaluate(view, "const i=document.querySelector('.wallet-export-list input');i.click();return i.checked;")
     b.click(view, 'Export public addresses')
@@ -165,9 +169,11 @@ def run(args, cleanup):
     query = 'transaction?id=' + tx['txId'] + '&include=body'
     for port in (8082, 8083):
         assert get(port, query).get('err') == 'transaction not found'
-    a.click(av, 'Explicit retry')
+    a.screenshot('ready', ui.P1.ONLINE)
+    a.click(av, 'Review and broadcast')
     ui.sign_confirm(a, 'Confirm transaction broadcast')
-    a.text(av, 'Submitted')
+    a.text(av, 'Waiting for inclusion.')
+    a.screenshot('submitted', ui.P1.ONLINE)
     for port in (8082, 8083):
         wait(lambda: get(port, query).get('pending') is True, 'signed payment missing from memory pool')
         pending = get(port, query)
@@ -187,8 +193,18 @@ def run(args, cleanup):
         assert included['body'] == json.loads(signed.read_text())['tx_hex']
         recipient = get(port, 'balance?unit=zhu&address=' + ui.R_ADDRESS)
         assert int(recipient['list'][0]['hacash']) == 125000000
-    a.click(av, 'Re-check')
+    # A visible transaction center should pick up confirmations without a
+    # second submission, a manual lookup or inspector calls into the journal.
     a.text(av, 'Confirmed')
+    wait(lambda: a.evaluate(av, '''return document.querySelector('[data-testid="tx-progress"]')
+        ?.innerText.includes('Stable');'''), 'stable receipt did not appear automatically', timeout=45)
+    a.screenshot('confirmed', ui.P1.ONLINE)
+    a.click(av, 'View payer account')
+    a.click(av, 'Check balance')
+    wait(lambda: a.evaluate(av, '''return document.querySelector('[data-testid="account-balance"]')
+        ?.textContent.trim() === '8.74900000001 HAC';'''), 'wrong displayed balance', timeout=35)
+    a.text(av, '42')
+    a.screenshot('balance', ui.P1.ONLINE)
     def stable_receipt():
         row = record()
         return row if row and row['status'] == 'confirmed' and row['stable'] else None
@@ -223,7 +239,7 @@ def run(args, cleanup):
     call('stop_explorer')
     print('Verified fractional HAC and 42 SAT after mining in the full index', flush=True)
     (private / 'report.json').write_text(json.dumps(dict(profile=tx['profile'], network=['lo'],
-        signature='offline', preflight=True, pending_on_two_nodes=True, mined=True, full_index=True, sub_zhu=True, sat=42, duplicate_warning=True, public_submission=False, pow=proof, confirmations=confirmed['confirmations'])))
+        signature='offline', preflight=True, pending_on_two_nodes=True, mined=True, full_index=True, sub_zhu=True, sat=42, duplicate_warning=True, public_submission=False, gui_balance='8.74900000001', auto_confirmation=True, pow=proof, confirmations=confirmed['confirmations'])))
 
 
 if __name__ == '__main__':

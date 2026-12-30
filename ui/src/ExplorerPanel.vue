@@ -4,7 +4,7 @@ import {
   Layers3, Link2, Pause, Play, RefreshCw, Search, Server, Settings2, Square, Trophy, Unplug,
 } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { desktop } from './node'
+import { desktop, type NodeSnapshot } from './node'
 import { interpolate, useI18n } from './i18n'
 import {
   defaultStatus, explorerStatus, isHttpEndpoint, launchExplorer, normalizeSettings, pauseIndex, readExplorer,
@@ -12,7 +12,7 @@ import {
   type ExplorerSettings, type ExplorerStatus, type IndexMode,
 } from './explorer'
 
-const props = defineProps<{ search: { text: string; id: number } }>()
+const props = defineProps<{ node: NodeSnapshot | null; search: { text: string; id: number } }>()
 const emit = defineEmits<{ mode: [value: IndexMode]; 'search-handled': [id: number] }>()
 const { m, locale, number } = useI18n()
 
@@ -38,6 +38,16 @@ const statusMode = computed(() => status.value.mode ?? committed.value?.mode ?? 
 const phase = computed(() => status.value.phase)
 const active = computed(() => status.value.running ?? (!['stopped', 'failed', 'error', 'disconnected', 'paused'].includes(phase.value) || !!status.value.origin))
 const canOpen = computed(() => desktop && !busy.value && !!status.value.origin && !['starting', 'stopping'].includes(phase.value))
+const localEndpoint = computed(() => !!props.node?.url && draft.value?.fullnode_url.trim() === props.node.url)
+const localReady = computed(() => props.node?.phase === 'running' && props.node.height != null)
+const zh = computed(() => locale.value === 'zh-CN')
+const launchLabel = computed(() => {
+  if (request.value === 'start') return statusLabel.value
+  if (request.value === 'open') return zh.value ? '正在打开…' : 'Opening…'
+  if (canOpen.value) return m.value.explorer.open
+  if (dirty.value) return zh.value ? '保存、启动并打开' : 'Save, start and open'
+  return zh.value ? '启动并打开浏览器' : 'Start and open Explorer'
+})
 const statusTone = computed(() => ['failed', 'error'].includes(phase.value) ? 'danger' : active.value && !['starting', 'connecting', 'stopping'].includes(phase.value) ? 'ready' : 'neutral')
 const dirty = computed(() => !!draft.value && JSON.stringify(normalizeSettings(draft.value)) !== JSON.stringify(committed.value))
 const statusLabel = computed(() => {
@@ -133,7 +143,7 @@ watch(locale, () => {
   void refresh()
 })
 
-async function configure(action: 'save' | 'start' | 'stop') {
+async function configure(action: 'save' | 'start' | 'stop', launch = false, query: string | null = null) {
   if (busy.value || !draft.value) return
   const settings = normalizeSettings(draft.value)
   validationError.value = undefined
@@ -153,7 +163,13 @@ async function configure(action: 'save' | 'start' | 'stop') {
       assignDraft(settings)
     }
     if (action === 'save') feedback.value = desktop ? 'saved' : 'previewSaved'
-    if (action === 'start') status.value = await startExplorer()
+    if (action === 'start') {
+      status.value = await startExplorer()
+      if (launch && status.value.origin && !status.value.error) {
+        request.value = 'open'
+        await launchExplorer(query)
+      }
+    }
     if (action === 'stop') status.value = await stopExplorer()
   } catch (error) {
     actionError.value = String(error)
@@ -164,7 +180,9 @@ async function configure(action: 'save' | 'start' | 'stop') {
 }
 
 async function open(withSearch = false) {
-  if (!canOpen.value || (withSearch && !search.value.trim())) return
+  if (busy.value || !draft.value || (withSearch && !search.value.trim())) return
+  if (!active.value) return configure('start', true, withSearch ? search.value.trim() : null)
+  if (!canOpen.value) return
   request.value = 'open'
   actionError.value = ''
   try {
@@ -212,6 +230,7 @@ function acceptSearch() {
   search.value = props.search.text
   emit('search-handled', props.search.id)
   if (canOpen.value) void open(true)
+  else document.querySelector('.explorer-search')?.scrollIntoView({ block: 'center' })
 }
 
 watch(() => props.search.id, () => {
@@ -234,13 +253,26 @@ onUnmounted(() => {
 <template>
   <div class="page-heading explorer-heading">
     <div><h1>{{ m.nav.explorer }}</h1><p>{{ m.explorer.description }}</p></div>
-    <button type="button" class="button primary" :disabled="!canOpen" @click="open()"><Compass :size="16" />{{ m.explorer.open }}<ArrowUpRight :size="15" /></button>
+    <button type="button" class="button primary" :disabled="!desktop || !draft || busy || (active && !canOpen)" @click="open()"><Compass :size="16" />{{ launchLabel }}<ArrowUpRight :size="15" /></button>
   </div>
 
   <p v-if="!desktop" class="notice explorer-preview"><CircleAlert :size="17" />{{ m.explorer.preview }}</p>
   <p v-if="!draft && issue" class="notice error" role="alert">{{ issue }} <button class="text-button" type="button" @click="load">{{ m.shared.retry }}</button></p>
   <p v-else-if="!draft" class="notice" role="status">{{ m.explorer.loading }}</p>
   <template v-else>
+    <div v-if="desktop && node?.embedded" class="notice explorer-local">
+      <Server :size="17" />
+      <template v-if="localEndpoint">
+        <span v-if="localReady">{{ m.nav.node }} · #{{ number(Number(node.height)) }} · {{ node.sync === 'synced' ? m.node.sync.synced : (zh ? '仅可查询本机已有数据' : 'Only locally available data can be queried') }}</span>
+        <span v-else>{{ zh ? '本机查询接口尚未就绪。请启动本机节点，或在下方填写其他节点的 HTTP 地址。' : 'Start the local node or enter another HTTP endpoint below.' }}</span>
+        <a class="text-button" href="#node">{{ m.overview.viewNode }} ↗</a>
+      </template>
+      <template v-else>
+        <span>{{ zh ? '当前配置使用其他查询地址。' : 'Using a different query endpoint.' }}</span>
+        <button type="button" class="text-button" :disabled="!editable" @click="draft.fullnode_url = node.url!">{{ zh ? '填入本机地址' : 'Use local URL' }} · {{ node.url }}</button>
+      </template>
+      <a v-if="canOpen" class="text-button" href="#wallet">{{ m.overview.walletAction }} →</a>
+    </div>
     <fieldset class="mode-picker" :disabled="!editable" aria-labelledby="mode-heading">
       <legend id="mode-heading">{{ m.explorer.modeHeading }}</legend>
       <div class="mode-grid">
@@ -286,9 +318,12 @@ onUnmounted(() => {
       <section class="panel workspace-panel explorer-runtime" aria-labelledby="explorer-runtime-title">
         <div class="panel-heading">
           <span class="module-icon cyan"><Activity :size="20" /></span>
-          <div><h2 id="explorer-runtime-title">{{ m.explorer.runtime }}</h2><p>{{ m.explorer.modes[statusMode].label }}</p></div>
+          <div><h2 id="explorer-runtime-title">{{ m.explorer.runtime }}</h2><p>{{ m.explorer.modes[statusMode].label }}
+            <template v-if="dirty && draft.mode !== statusMode"> → {{ m.explorer.modes[draft.mode].label }}{{ zh ? '（待应用）' : ' (pending)' }}</template>
+          </p></div>
           <span class="chip panel-end" :class="statusTone" role="status"><i></i>{{ statusLabel }}</span>
         </div>
+        <p v-if="isLocal && active" class="wallet-muted">{{ zh ? '索引只跟踪稳定区块，高度可能低于节点。最新区块仍可直接查询。' : 'The index follows stable blocks and can trail the node. You can still look up newer blocks directly.' }}</p>
         <div v-if="isLocal" class="index-progress">
           <div class="progress-head"><span>{{ m.explorer.progress }}</span><strong data-testid="index-percent">{{ percentage }}</strong></div>
           <div v-if="progress !== null" class="progress-meter" role="progressbar" :aria-valuenow="progress * 100" :aria-valuetext="percentage" aria-valuemin="0" aria-valuemax="100" :aria-label="m.explorer.progressLabel">
@@ -331,8 +366,13 @@ onUnmounted(() => {
       <div class="panel-heading"><span class="module-icon cyan"><Search :size="20" /></span><div><h2 id="explorer-search-title">{{ m.explorer.searchTitle }}</h2><p>{{ m.explorer.searchDescription }}</p></div></div>
       <form class="search-form" novalidate @submit.prevent="open(true)">
         <input v-model="search" :aria-label="m.explorer.searchLabel" :placeholder="m.explorer.searchPlaceholder" />
-        <button class="button primary" type="submit" :disabled="!canOpen || !search.trim()"><Search :size="15" />{{ m.explorer.search }}</button>
+        <button class="button primary" type="submit" :disabled="!desktop || busy || (active && !canOpen) || !search.trim()"><Search :size="15" />{{ active ? m.explorer.search : (zh ? '启动并搜索' : 'Start and search') }}</button>
       </form>
     </section>
   </template>
 </template>
+
+<style scoped>
+.explorer-local { margin-bottom: 15px; flex-wrap: wrap; gap: 10px; }
+.explorer-local a:last-child { margin-left: auto; }
+</style>
