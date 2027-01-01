@@ -1,13 +1,18 @@
 #![forbid(unsafe_code)]
 
 pub fn settings(dir: &std::path::Path) -> fullnode::FullnodeSettings {
-    fullnode::FullnodeSettings::new(fullnode::StoragePlan::Persistent {
+    let mut settings = fullnode::FullnodeSettings::new(fullnode::StoragePlan::Persistent {
         data_dir: dir.to_owned(),
         backend: fullnode::Backend::Redb,
         small_machine: false,
         sync: false,
         receipts: None,
-    })
+    });
+    // The embedded wallet requests HACD names and sampled fee estimates.
+    settings.chain.diamond_form = true;
+    settings.chain.options.average_fee_purity = true;
+    settings.chain.options.recent_blocks = true;
+    settings
 }
 
 /// Open and close a real persistent mainnet node without networking.

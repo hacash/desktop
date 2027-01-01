@@ -81,8 +81,8 @@ def check_inflight(a, view, draft, address):
 
 def mine_blocks(worker, private):
     config = private / 'poworker.ini'
-    config.write_text('[default]\nconnect = 127.0.0.1:8082\nblock_interval_ms = 5000\n'
-                      'supervene = 1\nnonce_chunk = 4096\npending_dir = pending\n')
+    config.write_text('[worker]\nconnect = 127.0.0.1:8082\nblock_interval_ms = 5000\n'
+                      f'threads = 1\nnonce_chunk = 4096\npending_dir = {private}/pending\n')
     with (private / 'mining.log').open('w') as output:
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
         start = time.monotonic()
